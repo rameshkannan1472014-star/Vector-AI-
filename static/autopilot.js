@@ -40,6 +40,7 @@
     const overlay=$("autopilotOverlay"); if(!overlay) return;
     overlay.classList.add("open");
     overlay.setAttribute("aria-hidden","false");
+    document.documentElement.classList.add("autopilot-open");
     document.body.classList.add("autopilot-open");
     window.setTimeout(()=>{const input=$("autopilotUrl");if(input)input.focus({preventScroll:true});},80);
   };
@@ -47,6 +48,7 @@
     const overlay=$("autopilotOverlay"); if(!overlay) return;
     overlay.classList.remove("open");
     overlay.setAttribute("aria-hidden","true");
+    document.documentElement.classList.remove("autopilot-open");
     document.body.classList.remove("autopilot-open");
   };
 
