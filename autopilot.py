@@ -234,10 +234,21 @@ async def browser_check(payload: InspectRequest, request: Request) -> dict[str, 
     """Run a bounded, read-only browser smoke test using a configured remote Chromium."""
     _require_signed_in(request)
     ws_endpoint = os.getenv("AUTOPILOT_BROWSER_WS", "").strip()
+    ws_headers: dict[str, str] = {}
+    if not ws_endpoint:
+        cf_account = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+        cf_token = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+        if cf_account and cf_token:
+            ws_endpoint = (
+                "wss://api.cloudflare.com/client/v4/accounts/"
+                + cf_account
+                + "/browser-run/devtools/browser?keep_alive=600000"
+            )
+            ws_headers["Authorization"] = "Bearer " + cf_token
     if not ws_endpoint:
         raise HTTPException(
             status_code=503,
-            detail="The browser runner is not connected yet. Configure AUTOPILOT_BROWSER_WS in Render to enable real browser tests.",
+            detail="Browser Run is not connected. Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN as Render environment variables, or configure AUTOPILOT_BROWSER_WS.",
         )
     try:
         from playwright.async_api import async_playwright
@@ -259,7 +270,7 @@ async def browser_check(payload: InspectRequest, request: Request) -> dict[str, 
     async with async_playwright() as p:
         browser = None
         try:
-            browser = await p.chromium.connect_over_cdp(ws_endpoint, timeout=15000)
+            browser = await p.chromium.connect_over_cdp(ws_endpoint, headers=ws_headers, timeout=15000)
             context = await browser.new_context(
                 viewport={"width": 1280, "height": 800},
                 ignore_https_errors=False,
