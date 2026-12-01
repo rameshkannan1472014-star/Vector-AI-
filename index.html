@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fff'/%3E%3Ctext x='16' y='22' font-family='system-ui' font-size='17' font-weight='800' text-anchor='middle' fill='%23000'%3EV%3C/text%3E%3C/svg%3E" />
 <meta name="theme-color" content="#000000" />
 <link rel="stylesheet" href="/static/vector-ai-2.v13.css?v=settings-fullscreen-20261201-r2" />
-<link rel="stylesheet" href="/static/autopilot.css?v=20261201-compact-popup3" />
+<link rel="stylesheet" href="/static/autopilot.css?v=20261201-centered-modal4" />
 <style>
 .yt-upload-overlay{display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.78);padding:18px;align-items:center;justify-content:center}
 .yt-upload-overlay.open{display:flex}
@@ -149,7 +149,7 @@
           <textarea id="input" rows="1" placeholder="Ask Vector anything"></textarea>
           <div class="composer-row">
             <div class="row-left">
-              <button class="tool autopilot-diamond" type="button" onclick="(function(){var o=document.getElementById('autopilotOverlay');if(o){o.classList.add('open');o.setAttribute('aria-hidden','false');document.body.classList.add('autopilot-open');var i=document.getElementById('autopilotUrl');if(i)setTimeout(function(){i.focus();},100);}})()" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
+              <button class="tool autopilot-diamond" type="button" onclick="(function(){var o=document.getElementById('autopilotOverlay');if(o){o.classList.add('open');o.setAttribute('aria-hidden','false');document.documentElement.classList.add('autopilot-open');document.body.classList.add('autopilot-open');var i=document.getElementById('autopilotUrl');if(i)setTimeout(function(){i.focus();},100);}})()" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
               <button class="tool" onclick="pickFile()" title="Attach file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
@@ -325,7 +325,7 @@
 </div>
 
 <script src="/static/vector-ai-2.v13.js?v=settings-fullscreen-20261201-r2"></script>
-<script src="/static/autopilot.js?v=20261201-compact-popup3"></script>
+<script src="/static/autopilot.js?v=20261201-centered-modal4"></script>
 <script>
 // Explicit global Settings route, installed after the main app script is loaded.
 window.vectorOpenSettings = function(event) {
