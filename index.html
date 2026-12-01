@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fff'/%3E%3Ctext x='16' y='22' font-family='system-ui' font-size='17' font-weight='800' text-anchor='middle' fill='%23000'%3EV%3C/text%3E%3C/svg%3E" />
 <meta name="theme-color" content="#000000" />
 <link rel="stylesheet" href="/static/vector-ai-2.v13.css?v=settings-fullscreen-20261201-r2" />
-<link rel="stylesheet" href="/static/autopilot.css?v=3" />
+<link rel="stylesheet" href="/static/autopilot.css?v=4" />
 <style>
 .yt-upload-overlay{display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.78);padding:18px;align-items:center;justify-content:center}
 .yt-upload-overlay.open{display:flex}
@@ -67,10 +67,6 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 3 8-9"/><path d="M15 5h6v6"/></svg>
         Growth Agency
       </button>
-      <button class="side-row" type="button" onclick="vectorAutopilotOpen()">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/><circle cx="12" cy="12" r="4"/></svg>
-        Autopilot <span class="badge">Preview</span>
-      </button>
       <button class="side-row" onclick="openGate()">
         <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.4-1.8-1.4-1.8-1.1-.8.1-.8.1-.8 1.2.1 1.9 1.3 1.9 1.3 1.1 1.9 2.9 1.3 3.6 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
         GitHub
@@ -109,7 +105,6 @@
         <span class="dot"></span>
         <span id="modeLabel">Agent</span>
       </button>
-      <button class="autopilot-activate" id="autopilotActivate" type="button" onclick="vectorAutopilotOpen()" aria-controls="autopilotOverlay" aria-haspopup="dialog">✦ Activate Autopilot</button>
       <button class="pill mode-pill" id="agentsBtn" onclick="openAgents()" title="Pick an agent">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/><path d="M5 14c2-1 4 0 6 0 1.4 0 2.6-.7 3.4-1.6"/></svg>
         Agents
@@ -154,6 +149,7 @@
           <textarea id="input" rows="1" placeholder="Ask Vector anything"></textarea>
           <div class="composer-row">
             <div class="row-left">
+              <button class="tool autopilot-diamond" type="button" onclick="vectorAutopilotOpen()" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
               <button class="tool" onclick="pickFile()" title="Attach file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
@@ -308,22 +304,31 @@
 <div class="autopilot-overlay" id="autopilotOverlay" aria-hidden="true">
   <section class="autopilot-panel" role="dialog" aria-modal="true" aria-labelledby="autopilotTitle">
     <header class="autopilot-header">
-      <div><div class="autopilot-kicker">VECTOR SYSTEMS</div><h2 id="autopilotTitle">Autopilot</h2><p>Preview audit · Browser smoke tests</p></div>
+      <div><div class="autopilot-kicker">VECTOR SYSTEMS</div><h2 id="autopilotTitle">Autopilot</h2></div>
       <button type="button" class="autopilot-close" onclick="vectorAutopilotClose()" aria-label="Close">×</button>
     </header>
+    <p class="autopilot-description">Enter your project's public URL. Autopilot checks whether the site is reachable, identifies the page, maps links and controls, and can run safe browser navigation checks. It does not submit forms or perform actions such as publishing, purchasing, deleting, or sending messages.</p>
     <form id="autopilotForm" class="autopilot-form">
-      <label for="autopilotUrl">Deployed preview URL</label>
-      <div class="autopilot-input-row"><input id="autopilotUrl" type="url" placeholder="https://your-preview.example" required><button id="autopilotRun" type="submit">Inspect preview</button></div>
-      <p class="autopilot-help">Start with a public preview URL. Inspect maps the page and checks links. Browser checks use Cloudflare Browser Run when its credentials are configured privately in Render; they skip forms and consequential actions.</p>
+      <label for="autopilotUrl">Website URL</label>
+      <div class="autopilot-input-row"><input id="autopilotUrl" type="url" placeholder="https://your-project.example" required><button id="autopilotRun" type="submit">Check URL</button></div>
+      <p class="autopilot-help">Use a public website or deployed preview URL beginning with https://.</p>
     </form>
-    <div class="autopilot-feed-head"><span>MISSION ACTIVITY</span><span id="autopilotState">STANDBY</span></div>
-    <div id="autopilotFeed" class="autopilot-feed"><div class="autopilot-empty">Your mission activity will appear here.</div></div>
+    <div id="autopilotConfirm" class="autopilot-confirm" hidden>
+      <div class="autopilot-confirm-title">Is this the correct URL?</div>
+      <div id="autopilotConfirmDetails" class="autopilot-confirm-details"></div>
+      <div class="autopilot-confirm-actions">
+        <button type="button" id="autopilotConfirmYes">Confirm URL &amp; test</button>
+        <button type="button" id="autopilotConfirmNo">Change URL</button>
+      </div>
+    </div>
+    <div class="autopilot-feed-head"><span>CHECK ACTIVITY</span><span id="autopilotState">READY</span></div>
+    <div id="autopilotFeed" class="autopilot-feed"><div class="autopilot-empty">Your website check will appear here.</div></div>
     <div id="autopilotReport" class="autopilot-report" hidden></div>
   </section>
 </div>
 
 <script src="/static/vector-ai-2.v13.js?v=settings-fullscreen-20261201-r2"></script>
-<script src="/static/autopilot.js?v=3"></script>
+<script src="/static/autopilot.js?v=4"></script>
 <script>
 // Explicit global Settings route, installed after the main app script is loaded.
 window.vectorOpenSettings = function(event) {
