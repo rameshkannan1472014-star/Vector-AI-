@@ -313,7 +313,7 @@
     <form id="autopilotForm" class="autopilot-form">
       <label for="autopilotUrl">Deployed preview URL</label>
       <div class="autopilot-input-row"><input id="autopilotUrl" type="url" placeholder="https://your-preview.example" required><button id="autopilotRun" type="submit">Inspect preview</button></div>
-      <p class="autopilot-help">Start with a public preview URL. Inspect maps the page and checks links. Browser checks use an isolated Chromium runner when configured; they skip forms and consequential actions.</p>
+      <p class="autopilot-help">Start with a public preview URL. Inspect maps the page and checks links. Browser checks use Cloudflare Browser Run when its credentials are configured privately in Render; they skip forms and consequential actions.</p>
     </form>
     <div class="autopilot-feed-head"><span>MISSION ACTIVITY</span><span id="autopilotState">STANDBY</span></div>
     <div id="autopilotFeed" class="autopilot-feed"><div class="autopilot-empty">Your mission activity will appear here.</div></div>
