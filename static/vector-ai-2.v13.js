@@ -1092,6 +1092,7 @@ function openDrawer(){
   $('scrim').classList.add('open');
 }
 function closeDrawer(){
+  $('drawer').classList.remove('settings-fullscreen');
   $('drawer').classList.remove('open');
   $('scrim').classList.remove('open');
 }
@@ -2071,6 +2072,8 @@ function openSettings(){
 }
 
 function closeSettings(){
+  const drawer = $('drawer');
+  if (drawer) drawer.classList.remove('settings-fullscreen');
   const body = $('drawerBody');
   if (body) body.dataset.setOpen = '';
   closeDrawer();
