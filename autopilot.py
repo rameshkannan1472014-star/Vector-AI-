@@ -195,3 +195,168 @@ def inspect_preview(payload: InspectRequest) -> dict[str, Any]:
         raise
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+import asyncio
+import os
+import re
+from urllib.parse import urlparse
+
+from fastapi import Request
+
+
+def _require_signed_in(request: Request) -> dict:
+    """Only signed-in Vector users may start browser sessions."""
+    try:
+        from github_auth import current_user
+        user = current_user(request)
+    except Exception:
+        user = None
+    if not user or not user.get("login"):
+        raise HTTPException(status_code=401, detail="Sign in to Vector before running browser checks.")
+    return user
+
+
+_SAFE_BUTTON_LABEL = re.compile(
+    r"^(open|close|menu|home|settings|tab|next|previous|back|expand|collapse|show|hide|toggle|"
+    r"navigation|profile|help|about|overview|dashboard)(\b|$)",
+    re.IGNORECASE,
+)
+_UNSAFE_BUTTON_LABEL = re.compile(
+    r"\b(delete|remove|erase|submit|send|publish|post|purchase|buy|pay|checkout|"
+    r"transfer|invite|logout|log out|sign out|confirm|save changes)\b",
+    re.IGNORECASE,
+)
+
+
+@router.post("/browser-check")
+async def browser_check(payload: InspectRequest, request: Request) -> dict[str, Any]:
+    """Run a bounded, read-only browser smoke test using a configured remote Chromium."""
+    _require_signed_in(request)
+    ws_endpoint = os.getenv("AUTOPILOT_BROWSER_WS", "").strip()
+    if not ws_endpoint:
+        raise HTTPException(
+            status_code=503,
+            detail="The browser runner is not connected yet. Configure AUTOPILOT_BROWSER_WS in Render to enable real browser tests.",
+        )
+    try:
+        from playwright.async_api import async_playwright
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="The Playwright browser client is not installed.") from exc
+
+    target = str(payload.url)
+    try:
+        _validate_public_url(target)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    events: list[dict[str, str]] = []
+    errors: list[str] = []
+    click_results: list[dict[str, str]] = []
+    screenshot_b64 = ""
+    final_url = target
+    title = ""
+    async with async_playwright() as p:
+        browser = None
+        try:
+            browser = await p.chromium.connect_over_cdp(ws_endpoint, timeout=15000)
+            context = await browser.new_context(
+                viewport={"width": 1280, "height": 800},
+                ignore_https_errors=False,
+            )
+            page = await context.new_page()
+            page.set_default_timeout(3500)
+            page.on("pageerror", lambda error: errors.append(str(error)[:500]))
+            page.on("console", lambda msg: errors.append("Console error: " + msg.text[:400]) if msg.type == "error" else None)
+
+            async def guard_route(route):
+                try:
+                    _validate_public_url(route.request.url)
+                    await route.continue_()
+                except Exception:
+                    await route.abort()
+
+            await page.route("**/*", guard_route)
+            events.append({"phase": "browser", "label": "Remote browser connected", "detail": "Chromium session established.", "status": "passed"})
+            response = await page.goto(target, wait_until="domcontentloaded", timeout=20000)
+            final_url = page.url
+            _validate_public_url(final_url)
+            title = (await page.title())[:200]
+            events.append({
+                "phase": "navigate",
+                "label": "Preview loaded in Chromium",
+                "detail": f"HTTP {response.status if response else 'unknown'} · {final_url}",
+                "status": "passed" if response and response.status < 400 else "warning",
+            })
+
+            candidates = await page.locator("button, [role='button'], a").evaluate_all(
+                """els => els.map((el, i) => ({
+                    i, tag: el.tagName.toLowerCase(),
+                    label: (el.getAttribute('aria-label') || el.innerText || el.getAttribute('title') || '').trim().replace(/\\s+/g, ' ').slice(0, 90),
+                    disabled: !!el.disabled || el.getAttribute('aria-disabled') === 'true',
+                    href: el.tagName.toLowerCase() === 'a' ? el.getAttribute('href') : null
+                })).slice(0, 100)"""
+            )
+            safe = [
+                item for item in candidates
+                if item["label"]
+                and _SAFE_BUTTON_LABEL.search(item["label"])
+                and not _UNSAFE_BUTTON_LABEL.search(item["label"])
+                and not item["disabled"]
+            ][:5]
+            events.append({
+                "phase": "controls",
+                "label": "Safe interface controls identified",
+                "detail": f"{len(candidates)} controls inspected · {len(safe)} low-risk navigation controls selected.",
+                "status": "passed",
+            })
+            for item in safe:
+                try:
+                    locator = page.locator("button, [role='button'], a").nth(item["i"])
+                    await locator.click(timeout=2500)
+                    await page.wait_for_timeout(250)
+                    _validate_public_url(page.url)
+                    click_results.append({"label": item["label"], "result": "clicked", "url": page.url})
+                except Exception as exc:
+                    click_results.append({"label": item["label"], "result": "not completed", "detail": str(exc)[:180]})
+            events.append({
+                "phase": "interaction",
+                "label": "Low-risk navigation controls exercised",
+                "detail": f"{sum(x['result'] == 'clicked' for x in click_results)} clicked · {sum(x['result'] != 'clicked' for x in click_results)} not completed. Destructive and submit actions were skipped.",
+                "status": "passed" if all(x["result"] == "clicked" for x in click_results) else "warning",
+            })
+            screenshot = await page.screenshot(type="jpeg", quality=55, full_page=False)
+            import base64
+            screenshot_b64 = base64.b64encode(screenshot).decode("ascii")
+            events.append({
+                "phase": "diagnostics",
+                "label": "Browser diagnostics captured",
+                "detail": f"{len(errors)} JavaScript or console error(s) · screenshot captured.",
+                "status": "warning" if errors else "passed",
+            })
+            await context.close()
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail="Browser test could not complete: " + str(exc)[:300]) from exc
+        finally:
+            if browser:
+                try:
+                    await browser.close()
+                except Exception:
+                    pass
+
+    return {
+        "status": "browser_test_completed",
+        "url": final_url,
+        "title": title,
+        "events": events,
+        "click_results": click_results,
+        "javascript_errors": errors[:30],
+        "screenshot_jpeg_base64": screenshot_b64,
+        "limitations": [
+            "Only clearly labeled, low-risk navigation controls are clicked.",
+            "Forms, purchases, publishing, sending, deleting, and other consequential actions are never submitted.",
+            "This test diagnoses issues but does not edit source code or deploy a repair.",
+        ],
+    }
