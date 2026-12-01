@@ -292,7 +292,7 @@
   <button onclick="closeAcctMenu();openMemory()">Memory</button>
   <button onclick="closeAcctMenu();openProjects()">Projects</button>
   <button onclick="closeAcctMenu();openLive()">Live voice</button>
-  <button type="button" id="acctSettingsBtn" onclick="window.openSettings(); return false;">Settings</button>
+  <button type="button" id="acctSettingsBtn" onclick="return window.vectorOpenSettings(event);">Settings</button>
   <hr>
   <button onclick="closeAcctMenu();openGate()">Sign in with Google</button>
   <button id="authAction" onclick="authAction()">Sign in</button>
@@ -302,8 +302,36 @@
 
 <script src="/static/vector-ai-2.v13.js?v=settings-live-fix-20261201-2"></script>
 <script>
+// Explicit global Settings route, installed after the main app script is loaded.
+window.vectorOpenSettings = function(event) {
+  if (event) { event.preventDefault(); event.stopPropagation(); }
+  const menu = document.getElementById('acctMenu');
+  const title = document.getElementById('drawerTitle');
+  const body = document.getElementById('drawerBody');
+  const drawer = document.getElementById('drawer');
+  const scrim = document.getElementById('scrim');
+  if (menu) menu.classList.remove('open');
+  if (title) title.textContent = 'Settings';
+  if (drawer) drawer.classList.add('open');
+  if (scrim) scrim.classList.add('open');
+  if (!body) { console.error('Vector Settings: drawerBody element missing'); return false; }
+  try {
+    if (typeof window.settingsTemplate !== 'function' || typeof window.paintSettings !== 'function') {
+      throw new Error('Settings renderer did not load. Refresh Vector and check the JavaScript asset.');
+    }
+    body.dataset.setOpen = '1';
+    body.innerHTML = window.settingsTemplate();
+    window.paintSettings();
+  } catch (error) {
+    console.error('Vector Settings route failed:', error);
+    body.innerHTML = '<div class="settings-card"><div class="settings-main"><h3>Settings could not load</h3><p style="white-space:pre-wrap;overflow-wrap:anywhere"></p></div></div>';
+    const message = body.querySelector('.settings-main p');
+    if (message) message.textContent = error && error.message ? error.message : String(error);
+  }
+  return false;
+};
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?settings-refresh-20261201-2')
+  navigator.serviceWorker.register('/sw.js?settings-refresh-20261201-3')
     .catch(error => console.warn('Vector service worker update failed:', error));
 }
 </script>
