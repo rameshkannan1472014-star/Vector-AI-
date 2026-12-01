@@ -84,3 +84,40 @@ body.autopilot-open{overflow:hidden!important}
  #autopilotOverlay{align-items:center!important;padding:16px!important}
  #autopilotOverlay .autopilot-panel{width:calc(100vw - 32px)!important;max-height:calc(100dvh - 32px)!important;padding:17px!important}
 }
+
+
+/* True viewport modal: never participate in document flow or move page scroll. */
+html.autopilot-open,
+body.autopilot-open {
+  overflow: hidden !important;
+  height: 100% !important;
+  overscroll-behavior: none !important;
+}
+#autopilotOverlay {
+  display: none !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  margin: 0 !important;
+  padding: max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)) !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+  align-items: center !important;
+  justify-content: center !important;
+  z-index: 2147483000 !important;
+}
+#autopilotOverlay.open { display: flex !important; }
+#autopilotOverlay .autopilot-panel {
+  position: relative !important;
+  inset: auto !important;
+  flex: 0 1 auto !important;
+  width: min(420px, calc(100vw - 28px)) !important;
+  max-width: calc(100vw - 28px) !important;
+  max-height: min(420px, calc(100dvh - 28px)) !important;
+  margin: auto !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain !important;
+}
