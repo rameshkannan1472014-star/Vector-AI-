@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23fff'/%3E%3Ctext x='16' y='22' font-family='system-ui' font-size='17' font-weight='800' text-anchor='middle' fill='%23000'%3EV%3C/text%3E%3C/svg%3E" />
 <meta name="theme-color" content="#000000" />
 <link rel="stylesheet" href="/static/vector-ai-2.v13.css?v=settings-fullscreen-20261201-r2" />
-<link rel="stylesheet" href="/static/autopilot.css?v=20261201-centered-dialog2" />
+<link rel="stylesheet" href="/static/autopilot.css?v=20261201-compact-popup3" />
 <style>
 .yt-upload-overlay{display:none;position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.78);padding:18px;align-items:center;justify-content:center}
 .yt-upload-overlay.open{display:flex}
@@ -307,7 +307,7 @@
       <div><div class="autopilot-kicker">VECTOR SYSTEMS</div><h2 id="autopilotTitle">Autopilot</h2></div>
       <button type="button" class="autopilot-close" onclick="vectorAutopilotClose()" aria-label="Close">×</button>
     </header>
-    <p class="autopilot-description">Enter your project's public URL. Autopilot checks whether the site is reachable, identifies the page, maps links and controls, and can run safe browser navigation checks. It does not submit forms or perform actions such as publishing, purchasing, deleting, or sending messages.</p>
+    <p class="autopilot-description">Enter your website URL. Autopilot checks whether it loads and identifies the page. You can review the URL before any browser checks begin.</p>
     <form id="autopilotForm" class="autopilot-form" onsubmit="event.preventDefault();return false;">
       <label for="autopilotUrl">Website URL</label>
       <div class="autopilot-input-row"><input id="autopilotUrl" type="url" placeholder="https://your-project.example" required><button id="autopilotRun" type="button" onclick="vectorAutopilotCheckUrl(event)">Check URL</button></div>
@@ -321,14 +321,11 @@
         <button type="button" id="autopilotConfirmNo">Change URL</button>
       </div>
     </div>
-    <div class="autopilot-feed-head"><span>CHECK ACTIVITY</span><span id="autopilotState">READY</span></div>
-    <div id="autopilotFeed" class="autopilot-feed"><div class="autopilot-empty">Your website check will appear here.</div></div>
-    <div id="autopilotReport" class="autopilot-report" hidden></div>
   </section>
 </div>
 
 <script src="/static/vector-ai-2.v13.js?v=settings-fullscreen-20261201-r2"></script>
-<script src="/static/autopilot.js?v=20261201-centered-dialog2"></script>
+<script src="/static/autopilot.js?v=20261201-compact-popup3"></script>
 <script>
 // Explicit global Settings route, installed after the main app script is loaded.
 window.vectorOpenSettings = function(event) {
