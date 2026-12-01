@@ -2038,7 +2038,7 @@ function showVectorSettings(){
   const scrim = document.getElementById('scrim');
   if (menu) menu.classList.remove('open');
   if (title) title.textContent = 'Settings';
-  if (drawer) drawer.classList.add('open');
+  if (drawer) { drawer.classList.add('settings-fullscreen'); drawer.classList.add('open'); }
   if (scrim) scrim.classList.add('open');
   if (!body) return;
   try {
@@ -2059,6 +2059,8 @@ function openSettings(){
   title.textContent = 'Settings';
   body.dataset.setOpen = '1';
   body.innerHTML = '<div class="settings-card"><div class="settings-main">Loading settings…</div></div>';
+  const drawer = $('drawer');
+  if (drawer) drawer.classList.add('settings-fullscreen');
   openDrawer();
   try {
     body.innerHTML = settingsTemplate();
@@ -2167,6 +2169,7 @@ function selectSection(id){
       '<div class="set-row"><div><div class="lbl">Show suggestion chips at the start</div><span class="sub">Quick ideas when you open a chat</span></div>' +
         '<label class="switch"><input type="checkbox" id="stChips" ' + (item.show_chips !== false ? 'checked' : '') + '><i></i></label></div></div>' +
     '</div>' +
+    '<button class="set-btn" type="button" id="stPersonalizationSave">Save personalization</button>' +
     '<div class="set-note">Your accent, theme, and voice are saved on this device only.</div>',
     'Apps': () => '<div class="set-group">' +
       '<div class="set-row set-wide"><div><div class="lbl">GitHub</div><span class="sub">Edit files in your GitHub repos and let Vector learn about you from GitHub.</span></div>' +
@@ -2231,7 +2234,22 @@ function selectSection(id){
   }[id] || (() => '<div class="set-note">This section is not ready yet.</div>');
   main.innerHTML = render();
   // wire accent re-paint after render
-  if (id === 'Personalization'){ stAccentsPick(item.accent || '#ffffff'); }
+  if (id === 'Personalization'){
+    stAccentsPick(item.accent || '#ffffff');
+    const theme = $('stTheme');
+    if (theme) theme.addEventListener('change', () => setTheme(theme.value));
+    const savePersonal = $('stPersonalizationSave');
+    if (savePersonal) savePersonal.addEventListener('click', () => {
+      const current = readLS('vector.settings.v1', {});
+      writeLS('vector.settings.v1', Object.assign({}, current, {
+        theme: theme ? theme.value : (current.theme || 'System'),
+        voice: $('stVoice') ? $('stVoice').value : (current.voice || 'Friendly'),
+        show_chips: $('stChips') ? $('stChips').checked : current.show_chips
+      }));
+      applySettings();
+      toast('Personalization saved');
+    });
+  }
   if (id === 'GrowthAgency') loadGrowthAgencyAutomationSettings();
   // wire GitHub connect button
   const ghBtn = $('ghConnectBtn');
