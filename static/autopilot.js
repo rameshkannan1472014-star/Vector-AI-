@@ -30,11 +30,27 @@
     });
   }
   window.vectorAutopilotOpen=function(){
-    $("autopilotOverlay").classList.add("open"); $("autopilotOverlay").setAttribute("aria-hidden","false");
+    const overlay=$("autopilotOverlay");
+    if(!overlay) return;
+    overlay.classList.add("open");
+    overlay.setAttribute("aria-hidden","false");
+    document.body.classList.add("autopilot-open");
+    const url=$("autopilotUrl");
+    if(url) window.setTimeout(()=>url.focus({preventScroll:true}),80);
   };
   window.vectorAutopilotClose=function(){
-    $("autopilotOverlay").classList.remove("open"); $("autopilotOverlay").setAttribute("aria-hidden","true");
+    const overlay=$("autopilotOverlay");
+    if(!overlay) return;
+    overlay.classList.remove("open");
+    overlay.setAttribute("aria-hidden","true");
+    document.body.classList.remove("autopilot-open");
   };
+  document.addEventListener("keydown",event=>{
+    if(event.key==="Escape" && $("autopilotOverlay")?.classList.contains("open")) window.vectorAutopilotClose();
+  });
+  $("autopilotOverlay").addEventListener("click",event=>{
+    if(event.target===$("autopilotOverlay")) window.vectorAutopilotClose();
+  });
   const browserButton=document.createElement("button");
   browserButton.id="autopilotBrowserRun"; browserButton.type="button"; browserButton.textContent="Run browser checks";
   browserButton.className="autopilot-browser-button";
