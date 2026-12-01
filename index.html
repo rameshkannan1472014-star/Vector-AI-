@@ -149,7 +149,7 @@
           <textarea id="input" rows="1" placeholder="Ask Vector anything"></textarea>
           <div class="composer-row">
             <div class="row-left">
-              <button class="tool autopilot-diamond" type="button" onclick="vectorAutopilotOpen()" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
+              <button class="tool autopilot-diamond" type="button" onclick="(function(){var o=document.getElementById('autopilotOverlay');if(o){o.classList.add('open');o.setAttribute('aria-hidden','false');document.body.classList.add('autopilot-open');var i=document.getElementById('autopilotUrl');if(i)setTimeout(function(){i.focus();},100);}})()" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
               <button class="tool" onclick="pickFile()" title="Attach file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
