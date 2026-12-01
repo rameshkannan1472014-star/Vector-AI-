@@ -41,3 +41,20 @@
 @media(max-width:600px){.autopilot-activate{padding:0 9px;font-size:11px;min-height:34px}.topbar{gap:5px}#autopilotOverlay{align-items:flex-start;padding-top:max(10px,env(safe-area-inset-top))}#autopilotOverlay .autopilot-panel{width:100%;max-height:calc(100dvh - 20px);margin:0 auto;border-radius:16px}}
 
 body.autopilot-open{overflow:hidden!important}
+
+
+/* Composer diamond launcher and compact centered URL confirmation dialog */
+.autopilot-diamond{font-size:22px!important;font-weight:700;color:#e9f2ff!important;line-height:1}
+.autopilot-diamond:active{transform:scale(.94)}
+#autopilotOverlay{display:none;position:fixed!important;inset:0!important;z-index:99999!important;width:100vw;height:100dvh;box-sizing:border-box;background:rgba(0,0,0,.78);backdrop-filter:blur(8px);padding:16px;align-items:center;justify-content:center;overflow:auto}
+#autopilotOverlay.open{display:flex!important}
+#autopilotOverlay .autopilot-panel{width:min(440px,100%);max-height:min(82dvh,680px);overflow-y:auto;overscroll-behavior:contain;margin:auto;padding:18px;border-radius:18px}
+.autopilot-description{font-size:12px;line-height:1.55;color:#aab5c5;margin:10px 0 14px}
+.autopilot-confirm{margin:12px 0;padding:13px;border:1px solid #40536c;border-radius:12px;background:#101b2a}
+.autopilot-confirm-title{font-size:13px;font-weight:700;margin-bottom:8px}
+.autopilot-confirm-details{font-size:11px;line-height:1.7;color:#c5d1e0;overflow-wrap:anywhere}
+.autopilot-confirm-actions{display:flex;gap:8px;margin-top:12px}
+.autopilot-confirm-actions button{flex:1;min-width:0;padding:10px 8px;border-radius:9px;border:1px solid #35445a;background:#1b2b42;color:#f3f7ff;font-size:11px;font-weight:700}
+#autopilotConfirmNo{background:#11151c;color:#c8d0dc}
+.autopilot-confirm-actions button:disabled{opacity:.55}
+@media(max-width:520px){#autopilotOverlay{padding:14px}#autopilotOverlay .autopilot-panel{max-height:80dvh;padding:15px}.autopilot-confirm-actions{flex-direction:column}}
