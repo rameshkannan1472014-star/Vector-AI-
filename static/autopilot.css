@@ -30,3 +30,14 @@
 .autopilot-report ul{margin:6px 0 12px;padding-left:20px;color:#b7c3d3;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
 .autopilot-screenshot{display:block;width:100%;height:auto;max-height:420px;object-fit:contain;background:#080b10;border:1px solid #30394a;border-radius:10px;margin:8px 0}
 @media(max-width:520px){.autopilot-browser-button{padding:11px}}
+
+
+/* Mobile-first Autopilot entry point and overlay hardening */
+.autopilot-activate{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid #41618a;border-radius:999px;background:#14243a;color:#eaf3ff;font:600 12px/1 system-ui,sans-serif;white-space:nowrap;cursor:pointer}
+.autopilot-activate:active{transform:scale(.98)}
+#autopilotOverlay{display:none;position:fixed!important;inset:0!important;z-index:99999!important;width:100vw;height:100dvh;box-sizing:border-box;background:rgba(0,0,0,.82);backdrop-filter:blur(9px);padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));align-items:center;justify-content:center;overflow:auto}
+#autopilotOverlay.open{display:flex!important}
+#autopilotOverlay .autopilot-panel{position:relative;width:min(760px,100%);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain;margin:auto}
+@media(max-width:600px){.autopilot-activate{padding:0 9px;font-size:11px;min-height:34px}.topbar{gap:5px}#autopilotOverlay{align-items:flex-start;padding-top:max(10px,env(safe-area-inset-top))}#autopilotOverlay .autopilot-panel{width:100%;max-height:calc(100dvh - 20px);margin:0 auto;border-radius:16px}}
+
+body.autopilot-open{overflow:hidden!important}
