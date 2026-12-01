@@ -312,6 +312,9 @@ app.include_router(social_agency_router)
 from bundle_social import router as bundle_social_router
 app.include_router(bundle_social_router)
 
+from autopilot import router as autopilot_router
+app.include_router(autopilot_router)
+
 
 # ============================================================
 # CORS
