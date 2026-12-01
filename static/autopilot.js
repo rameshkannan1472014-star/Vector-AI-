@@ -96,7 +96,6 @@
       const state=$("autopilotState"); if(state) state.textContent="URL CHECK FAILED";
       addEvent("Could not verify this URL",error.message||"Unknown error","failed","⚠️");
     }finally{setBusy(false);}
-    });
     }
     window.vectorAutopilotCheckUrl=checkUrl;
     const form=$("autopilotForm");
