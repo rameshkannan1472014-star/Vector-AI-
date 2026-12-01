@@ -69,3 +69,18 @@ body.autopilot-open{overflow:hidden!important}
 }
 /* The composer diamond is the sole Autopilot entry point; suppress legacy bottom launchers. */
 .autopilot-activate{display:none!important}
+
+/* Compact centered URL-only Autopilot dialog */
+#autopilotOverlay{align-items:center!important;justify-content:center!important;padding:16px!important}
+#autopilotOverlay .autopilot-panel{width:min(420px,calc(100vw - 32px))!important;max-height:min(420px,calc(100dvh - 32px))!important;overflow-y:auto!important;padding:20px!important;border-radius:16px!important}
+#autopilotOverlay .autopilot-description{margin:9px 0 15px!important}
+#autopilotOverlay .autopilot-form{margin:0!important;padding:14px!important}
+#autopilotOverlay .autopilot-input-row{display:flex!important;flex-direction:column!important}
+#autopilotOverlay .autopilot-input-row button{min-height:42px!important}
+#autopilotOverlay .autopilot-confirm{margin-top:12px!important}
+#autopilotOverlay .autopilot-feed-head,#autopilotOverlay .autopilot-feed,#autopilotOverlay .autopilot-report{display:none!important}
+.autopilot-activate{display:none!important}
+@media(max-width:600px){
+ #autopilotOverlay{align-items:center!important;padding:16px!important}
+ #autopilotOverlay .autopilot-panel{width:calc(100vw - 32px)!important;max-height:calc(100dvh - 32px)!important;padding:17px!important}
+}
