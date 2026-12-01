@@ -73,31 +73,34 @@
       if(input) input.focus();
     });
 
-    const form=$("autopilotForm");
-    if(form) form.addEventListener("submit",async event=>{
-      event.preventDefault();
-      const input=$("autopilotUrl"), url=input ? input.value.trim() : "";
-      if(!url) return;
-      verifiedUrl="";
-      const confirm=$("autopilotConfirm"); if(confirm) confirm.hidden=true;
-      resetActivity(); setBusy(true);
-      addEvent("Checking website address","Verifying that the public website responds and identifying its page.","working","🔎");
-      try{
-        const response=await fetch("/api/autopilot/inspect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
-        let data={}; try{data=await response.json();}catch(_){}
-        if(!response.ok) throw new Error(data.detail||("URL check returned HTTP "+response.status));
-        verifiedUrl=data.url||url;
-        const details=$("autopilotConfirmDetails");
-        if(details) details.innerHTML="<b>"+escapeText(data.title||"Untitled page")+"</b><br>"+escapeText(verifiedUrl)+"<br>Website response: HTTP "+escapeText(data.http_status)+"<br>"+escapeText(data.inventory?.links||0)+" links · "+escapeText(data.inventory?.buttons?.length||0)+" buttons found";
-        if(confirm) confirm.hidden=false;
-        const state=$("autopilotState"); if(state) state.textContent="AWAITING CONFIRMATION";
-        renderEvents(data.events);
-        addEvent("Please confirm the destination","Autopilot will start browser checks only after you confirm this exact URL.","pending","❔");
-      }catch(error){
-        const state=$("autopilotState"); if(state) state.textContent="URL CHECK FAILED";
-        addEvent("Could not verify this URL",error.message||"Unknown error","failed","⚠️");
-      }finally{setBusy(false);}
+    async function checkUrl(event){
+      if(event){event.preventDefault();event.stopPropagation();}
+    const input=$("autopilotUrl"), url=input ? input.value.trim() : "";
+    if(!url) return;
+    verifiedUrl="";
+    const confirm=$("autopilotConfirm"); if(confirm) confirm.hidden=true;
+    resetActivity(); setBusy(true);
+    addEvent("Checking website address","Verifying that the public website responds and identifying its page.","working","🔎");
+    try{
+      const response=await fetch("/api/autopilot/inspect",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+      let data={}; try{data=await response.json();}catch(_){}
+      if(!response.ok) throw new Error(data.detail||("URL check returned HTTP "+response.status));
+      verifiedUrl=data.url||url;
+      const details=$("autopilotConfirmDetails");
+      if(details) details.innerHTML="<b>"+escapeText(data.title||"Untitled page")+"</b><br>"+escapeText(verifiedUrl)+"<br>Website response: HTTP "+escapeText(data.http_status)+"<br>"+escapeText(data.inventory?.links||0)+" links · "+escapeText(data.inventory?.buttons?.length||0)+" buttons found";
+      if(confirm) confirm.hidden=false;
+      const state=$("autopilotState"); if(state) state.textContent="AWAITING CONFIRMATION";
+      renderEvents(data.events);
+      addEvent("Please confirm the destination","Autopilot will start browser checks only after you confirm this exact URL.","pending","❔");
+    }catch(error){
+      const state=$("autopilotState"); if(state) state.textContent="URL CHECK FAILED";
+      addEvent("Could not verify this URL",error.message||"Unknown error","failed","⚠️");
+    }finally{setBusy(false);}
     });
+    }
+    window.vectorAutopilotCheckUrl=checkUrl;
+    const form=$("autopilotForm");
+    if(form) form.addEventListener("submit",event=>{event.preventDefault();checkUrl(event);});
 
     const yes=$("autopilotConfirmYes");
     if(yes) yes.addEventListener("click",async()=>{
