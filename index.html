@@ -292,7 +292,7 @@
   <button onclick="closeAcctMenu();openMemory()">Memory</button>
   <button onclick="closeAcctMenu();openProjects()">Projects</button>
   <button onclick="closeAcctMenu();openLive()">Live voice</button>
-  <button type="button" id="acctSettingsBtn" onclick="openSettings(); return false;">Settings</button>
+  <button type="button" id="acctSettingsBtn" onclick="window.openSettings(); return false;">Settings</button>
   <hr>
   <button onclick="closeAcctMenu();openGate()">Sign in with Google</button>
   <button id="authAction" onclick="authAction()">Sign in</button>
@@ -300,10 +300,10 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="/static/vector-ai-2.v13.js?v=settings-debug-20261127-1759"></script>
+<script src="/static/vector-ai-2.v13.js?v=settings-live-fix-20261201-2"></script>
 <script>
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?settings-refresh-20261127')
+  navigator.serviceWorker.register('/sw.js?settings-refresh-20261201-2')
     .catch(error => console.warn('Vector service worker update failed:', error));
 }
 </script>
