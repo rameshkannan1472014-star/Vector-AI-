@@ -312,7 +312,7 @@ window.vectorOpenSettings = function(event) {
   const scrim = document.getElementById('scrim');
   if (menu) menu.classList.remove('open');
   if (title) title.textContent = 'Settings';
-  if (drawer) drawer.classList.add('open');
+  if (drawer) { drawer.classList.add('settings-fullscreen'); drawer.classList.add('open'); }
   if (scrim) scrim.classList.add('open');
   if (!body) { console.error('Vector Settings: drawerBody element missing'); return false; }
   try {
