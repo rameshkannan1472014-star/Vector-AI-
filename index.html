@@ -301,7 +301,7 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<input type="checkbox" id="autopilotToggle" class="autopilot-toggle" aria-label="Autopilot dialog toggle">
+<input type="checkbox" id="autopilotToggle" class="autopilot-toggle" aria-label="Autopilot dialog toggle" onchange="const modal=document.getElementById('autopilotOverlay');modal.classList.toggle('open',this.checked);modal.setAttribute('aria-hidden',String(!this.checked));document.querySelector('.autopilot-diamond').classList.toggle('active',this.checked)">
 <div class="autopilot-overlay" id="autopilotOverlay" aria-hidden="true">
   <section class="autopilot-panel" role="dialog" aria-modal="true" aria-labelledby="autopilotTitle">
     <header class="autopilot-header">
