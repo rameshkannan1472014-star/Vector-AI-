@@ -121,3 +121,11 @@ body.autopilot-open {
   overflow-y: auto !important;
   overscroll-behavior: contain !important;
 }
+
+
+/* Native checkbox toggle: modal opens without any JavaScript click handler. */
+.autopilot-toggle{position:absolute!important;width:1px!important;height:1px!important;opacity:0!important;pointer-events:none!important;margin:0!important}
+#autopilotToggle:checked + #autopilotOverlay{display:flex!important}
+#autopilotToggle:checked + #autopilotOverlay .autopilot-panel{pointer-events:auto!important}
+.autopilot-diamond{cursor:pointer!important;user-select:none!important;-webkit-tap-highlight-color:transparent!important}
+.autopilot-close{display:grid;place-items:center;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
