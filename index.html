@@ -149,7 +149,7 @@
           <textarea id="input" rows="1" placeholder="Ask Vector anything"></textarea>
           <div class="composer-row">
             <div class="row-left">
-              <button class="tool autopilot-diamond" type="button" onclick="var o=document.getElementById('autopilotOverlay');if(o){o.classList.add('open');o.setAttribute('aria-hidden','false');document.documentElement.classList.add('autopilot-open');document.body.classList.add('autopilot-open');}" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
+              <label class="tool autopilot-diamond" for="autopilotToggle" title="Autopilot — inspect a website" aria-label="Open Autopilot" role="button" tabindex="0">✦</label>
               <button class="tool" onclick="pickFile()" title="Attach file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
@@ -301,11 +301,12 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<input type="checkbox" id="autopilotToggle" class="autopilot-toggle" aria-label="Autopilot dialog toggle">
 <div class="autopilot-overlay" id="autopilotOverlay" aria-hidden="true">
   <section class="autopilot-panel" role="dialog" aria-modal="true" aria-labelledby="autopilotTitle">
     <header class="autopilot-header">
       <div><div class="autopilot-kicker">VECTOR SYSTEMS</div><h2 id="autopilotTitle">Autopilot</h2></div>
-      <button type="button" class="autopilot-close" onclick="vectorAutopilotClose()" aria-label="Close">×</button>
+      <label for="autopilotToggle" class="autopilot-close" role="button" tabindex="0" aria-label="Close Autopilot">×</label>
     </header>
     <p class="autopilot-description">Enter your website URL. Autopilot checks whether it loads and identifies the page. You can review the URL before any browser checks begin.</p>
     <form id="autopilotForm" class="autopilot-form" onsubmit="event.preventDefault();return false;">
