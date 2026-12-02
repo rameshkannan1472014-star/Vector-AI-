@@ -40,14 +40,22 @@
     const overlay=$("autopilotOverlay"); if(!overlay) return;
     overlay.classList.add("open");
     overlay.setAttribute("aria-hidden","false");
+    const toggle=$("autopilotToggle"); if(toggle) toggle.checked=true;
+    const trigger=document.querySelector(".autopilot-diamond"); if(trigger) trigger.classList.add("active");
     document.documentElement.classList.add("autopilot-open");
     document.body.classList.add("autopilot-open");
     window.setTimeout(()=>{const input=$("autopilotUrl");if(input)input.focus({preventScroll:true});},80);
+  };
+  window.vectorAutopilotToggle=function(open){
+    if(open) window.vectorAutopilotOpen();
+    else window.vectorAutopilotClose();
   };
   window.vectorAutopilotClose=function(){
     const overlay=$("autopilotOverlay"); if(!overlay) return;
     overlay.classList.remove("open");
     overlay.setAttribute("aria-hidden","true");
+    const toggle=$("autopilotToggle"); if(toggle) toggle.checked=false;
+    const trigger=document.querySelector(".autopilot-diamond"); if(trigger) trigger.classList.remove("active");
     document.documentElement.classList.remove("autopilot-open");
     document.body.classList.remove("autopilot-open");
   };
