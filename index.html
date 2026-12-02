@@ -149,7 +149,7 @@
           <textarea id="input" rows="1" placeholder="Ask Vector anything"></textarea>
           <div class="composer-row">
             <div class="row-left">
-              <label class="tool autopilot-diamond" for="autopilotToggle" title="Autopilot — inspect a website" aria-label="Open Autopilot" role="button" tabindex="0">✦</label>
+              <button type="button" class="tool autopilot-diamond" onclick="window.vectorAutopilotToggle(true)" title="Autopilot — inspect a website" aria-label="Open Autopilot">✦</button>
               <button class="tool" onclick="pickFile()" title="Attach file">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
               </button>
@@ -301,12 +301,12 @@
 </div>
 
 <div class="toast" id="toast"></div>
-<input type="checkbox" id="autopilotToggle" class="autopilot-toggle" aria-label="Autopilot dialog toggle" onchange="const modal=document.getElementById('autopilotOverlay');modal.classList.toggle('open',this.checked);modal.setAttribute('aria-hidden',String(!this.checked));document.querySelector('.autopilot-diamond').classList.toggle('active',this.checked)">
+<input type="checkbox" id="autopilotToggle" class="autopilot-toggle" aria-hidden="true" tabindex="-1">
 <div class="autopilot-overlay" id="autopilotOverlay" aria-hidden="true">
   <section class="autopilot-panel" role="dialog" aria-modal="true" aria-labelledby="autopilotTitle">
     <header class="autopilot-header">
       <div><div class="autopilot-kicker">VECTOR SYSTEMS</div><h2 id="autopilotTitle">Autopilot</h2></div>
-      <label for="autopilotToggle" class="autopilot-close" role="button" tabindex="0" aria-label="Close Autopilot">×</label>
+      <button type="button" class="autopilot-close" onclick="window.vectorAutopilotToggle(false)" aria-label="Close Autopilot">×</button>
     </header>
     <p class="autopilot-description">Enter your website URL. Autopilot checks whether it loads and identifies the page. You can review the URL before any browser checks begin.</p>
     <form id="autopilotForm" class="autopilot-form" onsubmit="event.preventDefault();return false;">
@@ -328,6 +328,23 @@
 <script src="/static/vector-ai-2.v13.js?v=settings-fullscreen-20261201-r2"></script>
 <script src="/static/autopilot.js?v=20261202-direct-launch6"></script>
 <script>
+// Reliable direct modal control for the composer Autopilot button.
+window.vectorAutopilotToggle = function(open) {
+  const modal = document.getElementById('autopilotOverlay');
+  const toggle = document.getElementById('autopilotToggle');
+  const diamond = document.querySelector('.autopilot-diamond');
+  if (!modal || !toggle || !diamond) return false;
+  toggle.checked = !!open;
+  modal.classList.toggle('open', !!open);
+  modal.setAttribute('aria-hidden', String(!open));
+  diamond.classList.toggle('active', !!open);
+  diamond.style.color = open ? '#1683ff' : '';
+  diamond.style.background = open ? 'rgba(0,122,255,.16)' : '';
+  diamond.style.borderColor = open ? 'rgba(0,122,255,.45)' : '';
+  document.documentElement.classList.toggle('autopilot-open', !!open);
+  document.body.classList.toggle('autopilot-open', !!open);
+  return false;
+};
 // Explicit global Settings route, installed after the main app script is loaded.
 window.vectorOpenSettings = function(event) {
   if (event) { event.preventDefault(); event.stopPropagation(); }
