@@ -131,3 +131,8 @@ body.autopilot-open {
 .autopilot-close{display:grid;place-items:center;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
 
 html:has(#autopilotToggle:checked),body:has(#autopilotToggle:checked){overflow:hidden!important;height:100%!important;overscroll-behavior:none!important}
+
+/* Explicit active state for the composer diamond; checkbox change toggles .active. */
+.autopilot-diamond.active{color:#1683ff!important;background:rgba(0,122,255,.16)!important;border:1px solid rgba(0,122,255,.45)!important;box-shadow:0 0 12px rgba(0,122,255,.18)!important}
+#autopilotOverlay.open{display:flex!important;visibility:visible!important;opacity:1!important}
+#autopilotOverlay.open .autopilot-panel{visibility:visible!important;opacity:1!important}
