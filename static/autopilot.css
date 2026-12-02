@@ -136,3 +136,6 @@ html:has(#autopilotToggle:checked),body:has(#autopilotToggle:checked){overflow:h
 .autopilot-diamond.active{color:#1683ff!important;background:rgba(0,122,255,.16)!important;border:1px solid rgba(0,122,255,.45)!important;box-shadow:0 0 12px rgba(0,122,255,.18)!important}
 #autopilotOverlay.open{display:flex!important;visibility:visible!important;opacity:1!important}
 #autopilotOverlay.open .autopilot-panel{visibility:visible!important;opacity:1!important}
+
+/* Explicit visual state while Autopilot dialog is open. */
+button.autopilot-diamond.active{color:#1683ff!important;background:rgba(0,122,255,.18)!important;border:1px solid rgba(0,122,255,.5)!important;box-shadow:0 0 14px rgba(0,122,255,.28)!important}
