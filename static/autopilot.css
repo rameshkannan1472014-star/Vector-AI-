@@ -129,3 +129,5 @@ body.autopilot-open {
 #autopilotToggle:checked + #autopilotOverlay .autopilot-panel{pointer-events:auto!important}
 .autopilot-diamond{cursor:pointer!important;user-select:none!important;-webkit-tap-highlight-color:transparent!important}
 .autopilot-close{display:grid;place-items:center;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent}
+
+html:has(#autopilotToggle:checked),body:has(#autopilotToggle:checked){overflow:hidden!important;height:100%!important;overscroll-behavior:none!important}
