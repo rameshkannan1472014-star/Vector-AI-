@@ -1,4 +1,4 @@
-const CACHE_NAME = "vector-ai-shell-v6";
+const CACHE_NAME = "vector-ai-shell-v7";
 const APP_SHELL = ["/"];
 
 self.addEventListener("install", (event) => {

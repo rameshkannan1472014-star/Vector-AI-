@@ -1581,6 +1581,14 @@ def is_coding_request(prompt: str) -> bool:
     return bool(CODING_REQUEST_PATTERN.search(prompt or ""))
 
 
+GROQ_FALLBACK_MODELS = [
+    "llama-3.3-70b-versatile",
+    "llama-3.1-8b-instant",
+]
+LAST_GROQ_MODEL = {"name": ""}
+_GROQ_MODEL_GONE_MARKERS = ("decommission", "model_not_found", "does not exist", "not found", "no longer supported")
+
+
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
@@ -1592,19 +1600,34 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         timeout=45,
         max_retries=0,
     )
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
-    extra = {}
-    if "gpt-oss" in model:
-        extra["extra_body"] = {"reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")}
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_INSTRUCTION},
-            {"role": "user", "content": prompt},
-        ],
-        max_completion_tokens=max_tokens,
-        **extra,
-    )
+    primary = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    candidates = [primary] + [m for m in GROQ_FALLBACK_MODELS if m != primary]
+    response = None
+    last_error = None
+    for model in candidates:
+        extra = {}
+        if "gpt-oss" in model:
+            extra["extra_body"] = {"reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")}
+        try:
+            response = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": SYSTEM_INSTRUCTION},
+                    {"role": "user", "content": prompt},
+                ],
+                max_completion_tokens=max_tokens,
+                **extra,
+            )
+            LAST_GROQ_MODEL["name"] = model
+            break
+        except Exception as error:
+            last_error = error
+            text = str(error).lower()
+            if not any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS):
+                raise
+            logger.warning("Groq model %s unavailable, trying next: %s", model, error)
+    if response is None:
+        raise last_error or RuntimeError("No Groq model is available.")
     answer = response.choices[0].message.content
     if not answer:
         raise RuntimeError("Groq returned an empty response.")
@@ -2278,8 +2301,12 @@ async def list_providers():
             "configured": configured[key]
         })
 
+    # Groq is the primary chat provider; list it first so the client picks it.
+    providers.sort(key=lambda p: 0 if p["id"] == PRIMARY_CHAT_PROVIDER else 1)
+
     return {
         "status": "success",
+        "primary": PRIMARY_CHAT_PROVIDER,
         "gemini_key_count": len(get_gemini_api_keys()),
         "providers": providers
     }
@@ -2561,13 +2588,22 @@ If the user asks for a diagram, provide a simple diagram when useful.
             True
         )
 
+        # Ordinary chat, GitHub and coding requests go to Groq when it is the
+        # primary provider and a key exists. Images and live-search questions use Gemini.
+        answered_by = "groq" if (
+            PRIMARY_CHAT_PROVIDER == "groq"
+            and os.getenv("GROQ_API_KEY", "").strip()
+            and not getattr(request, "images", None)
+            and not (ENABLE_LIVE_SEARCH and looks_like_live_search(request.prompt))
+        ) else "gemini"
+
         return {
             "status": "success",
             "response": answer,
             "output": answer,
             "message": answer,
-            "provider": provider,
-            "model": (os.getenv("GROQ_MODEL", "openai/gpt-oss-120b") if provider == "groq" else DEFAULT_MODEL)
+            "provider": answered_by,
+            "model": (LAST_GROQ_MODEL["name"] or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")) if answered_by == "groq" else DEFAULT_MODEL
         }
 
     except Exception as error:
@@ -5101,33 +5137,38 @@ async def pwa_app_icon():
     return FileResponse("icons/vector-ai.svg", media_type="image/svg+xml")
 
 
-@app.get("/static/vector-ai-2.v{version}.js")
-async def vector_ai_2_js_versioned(version: str):
-    """Versioned JS route so browser cache can be busted by changing the
-    version number in index.html without renaming the file on disk."""
+_STATIC_NAME_RE = re.compile(r"^[A-Za-z0-9._-]{1,120}\.(js|css)$")
+
+
+def _serve_versioned_static(name: str, media_type: str):
+    """Serve static/<name> exactly as named. Earlier code sent every
+    /static/vector-ai-2.v<N>.(js|css) URL to the unversioned file, so the
+    files index.html references (v13) were never what browsers received."""
+    from fastapi import HTTPException
+    if not _STATIC_NAME_RE.match(name) or ".." in name:
+        raise HTTPException(status_code=404, detail="Not found")
+    path = os.path.join("static", name)
+    if not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Not found")
     return FileResponse(
-        "static/vector-ai-2.js",
-        media_type="application/javascript",
+        path,
+        media_type=media_type,
         headers={
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
             "Pragma": "no-cache",
             "Expires": "0",
         },
     )
+
+
+@app.get("/static/vector-ai-2.v{version}.js")
+async def vector_ai_2_js_versioned(version: str):
+    return _serve_versioned_static(f"vector-ai-2.v{version}.js", "application/javascript")
 
 
 @app.get("/static/vector-ai-2.v{version}.css")
 async def vector_ai_2_css_versioned(version: str):
-    """Versioned CSS route."""
-    return FileResponse(
-        "static/vector-ai-2.css",
-        media_type="text/css",
-        headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
-            "Pragma": "no-cache",
-            "Expires": "0",
-        },
-    )
+    return _serve_versioned_static(f"vector-ai-2.v{version}.css", "text/css")
 
 
 @app.get("/sw.js")
