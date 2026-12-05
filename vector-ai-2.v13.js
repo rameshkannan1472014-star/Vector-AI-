@@ -26,11 +26,76 @@ const LS = {
   notes: 'vector.notes.v1'
 };
 
-const STYLE = 'Reply in short, friendly plain text with emojis. ' +
-              'Never use markdown: no asterisks, no #, no code blocks, no bullet dashes. ' +
+const STYLE = 'Reply in friendly, plain language with a few emojis. ' +
+              'Use code blocks for any code or file content, with the language right after the opening backticks. ' +
+              'Give complete answers and never cut them short. ' +
               'Explain it simply, like you are talking to a 12 year old. ' +
               'Do not start every reply with the same greeting. Greet only on the very first message of a chat, ' +
               'and change the wording each time. On later messages go straight to the answer.';
+
+const FILE_RULE = '\n\n[When you create files: give each file as its own code block. The first line after the opening backticks must be language:filename, for example ```html:index.html on one line, then the complete file content, then the closing backticks. Write one short sentence before the files. Do not describe a picture unless the person asked for one.]';
+
+function isFileRequest(text){
+  const t = text || '';
+  if (wantsImageFromText(t, [])) return false;
+  return /\b(create|make|write|generate|build|save|update|edit)\b/i.test(t) &&
+         /\b(files?|documents?|scripts?|code|games?|websites?|web ?pages?|pages?|apps?|projects?|repos?|repository|components?|functions?)\b/i.test(t);
+}
+
+function downloadText(name, content){
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+  toast('Downloaded ' + name);
+}
+
+function attachFileCards(bodyEl, answer){
+  const files = [];
+  const re = /```([A-Za-z0-9+#.-]*):([^\n`]+)\n([\s\S]*?)```/g;
+  let m;
+  while ((m = re.exec(String(answer))) !== null){ files.push({ name: m[2].trim(), content: m[3] }); }
+  if (!files.length) return;
+  const box = document.createElement('div');
+  box.className = 'file-cards';
+  files.forEach(f => {
+    const card = document.createElement('div');
+    card.className = 'file-card';
+    const name = document.createElement('div');
+    name.className = 'file-name';
+    name.textContent = f.name;
+    const dl = document.createElement('button');
+    dl.type = 'button'; dl.className = 'set-btn'; dl.textContent = 'Download';
+    dl.onclick = () => downloadText(f.name, f.content);
+    card.append(name, dl);
+    if (me && authProviders.github && ghStore && ghStore.repo){
+      const up = document.createElement('button');
+      up.type = 'button'; up.className = 'set-btn'; up.textContent = 'Save to GitHub';
+      up.onclick = () => uploadToRepo(f.name, f.content);
+      card.append(up);
+    }
+    box.appendChild(card);
+  });
+  bodyEl.appendChild(box);
+}
+
+function uploadToRepo(path, content){
+  if (!(me && authProviders.github)){ toast('Connect GitHub first'); return Promise.resolve(); }
+  if (!(ghStore && ghStore.repo)){ toast('Choose a GitHub repo first'); return Promise.resolve(); }
+  const base64 = btoa(unescape(encodeURIComponent(content)));
+  toast('Uploading ' + path + '…');
+  return credFetch('/api/github/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: ghStore.repo, path: path, content_base64: base64, message: 'Add ' + path + ' from Vector AI' })
+  }).then(r => r.json().catch(() => null).then(result => {
+    if (!result || result.status !== 'success'){
+      throw new Error((result && (result.message || (result.detail && result.detail.message))) || 'GitHub rejected the upload.');
+    }
+    toast('Saved ' + path + ' to GitHub ✅');
+  })).catch(err => toast('Upload failed: ' + (err.message || 'unknown error')));
+}
 
 let busy = false;
 let mode = 'chat';
@@ -957,6 +1022,7 @@ async function send(){
     input.focus();
     return;
   }
+  const fileMode = isFileRequest(text);
   bodyEl.innerHTML = '<div class="work-log" id="wl"></div>';
   const wl = $('wl');
   wl && paintWorkLog(wl, text);
@@ -966,7 +1032,7 @@ async function send(){
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        prompt: STYLE + '\n\n' + text,
+        prompt: STYLE + '\n\n' + text + (fileMode ? FILE_RULE : ''),
         provider: hasImages ? 'gemini' : provider,
         history: history,
         memory: memoryPayload(),
@@ -999,6 +1065,7 @@ async function send(){
   if (!failed){
     turns.push({ role: 'assistant', content: String(answer) });
     bodyEl.innerHTML = plainRender(answer) + answerMetaHtml(answerInfo);
+    attachFileCards(bodyEl, answer);
   } else {
     bodyEl.innerHTML = plainRender(answer);
   }
@@ -1035,6 +1102,32 @@ function answerMetaHtml(info){
 }
 
 let wlStarted = 0;
+let dictRec = null;
+function toggleDictation(btn){
+  if (!SR){ toast('Voice typing is not supported in this browser'); return; }
+  if (dictRec){ try { dictRec.stop(); } catch (e) {} dictRec = null; if (btn) btn.classList.remove('on'); return; }
+  const rec = new SR();
+  rec.lang = 'en-US';
+  rec.interimResults = true;
+  rec.continuous = true;
+  const base = input.value ? input.value.replace(/\s*$/, ' ') : '';
+  rec.onresult = ev => {
+    let done = '', pending = '';
+    for (let i = 0; i < ev.results.length; i++){
+      const r = ev.results[i];
+      if (r.isFinal) done += r[0].transcript; else pending += r[0].transcript;
+    }
+    input.value = base + done + pending;
+    autogrow();
+    input.dispatchEvent(new Event('input'));
+  };
+  rec.onerror = () => toast('Voice typing stopped');
+  rec.onend = () => { dictRec = null; if (btn) btn.classList.remove('on'); };
+  dictRec = rec;
+  if (btn) btn.classList.add('on');
+  try { rec.start(); } catch (e) { dictRec = null; if (btn) btn.classList.remove('on'); toast('Could not start voice typing'); }
+}
+
 function paintWorkLog(container, text){
   const info = providerList.find(p => p.id === provider) || {};
   const label = info.label || providerLabelFor(provider);
@@ -1913,6 +2006,7 @@ function handleMicTap(){
 }
 
 function startMic(){
+  liveMicEnabled = true;
   if (!SR){
     $('liveStatus').textContent = 'This browser has no voice input. Type below instead.';
     $('liveText').focus();
@@ -2050,6 +2144,7 @@ function stopCamera(){
 
 function liveToggleMic(){
   if (recState === 'listening'){
+    liveMicEnabled = false;
     stopRec(); stopSound();
     $('liveMicBtn').classList.remove('on');
     $('liveStatus').textContent = 'Paused. Tap the circle again to resume.';
@@ -2096,7 +2191,7 @@ async function liveSend(text){
   turns.push({ role: 'user', content: question });
   syncChat();
   try {
-    const body = { prompt: STYLE + '\n\nAnswer this out loud, so keep it to two or three short sentences: ' + question };
+    const body = { prompt: STYLE + '\n\nAnswer fully, in clear plain sentences that are easy to hear. Question: ' + question };
     if (imageData){ body.images = [{ mime_type: 'image/png', data: imageData }]; }
     const res = await credFetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let data = null;
@@ -2112,25 +2207,37 @@ async function liveSend(text){
     turns.push({ role: 'assistant', content: String(answer) });
     syncChat();
     paintThread();
-    speakOut(answer);
+    speakOut(answer, () => { if (liveOn && liveMicEnabled) startMic(); });
   } catch (e) {
     $('liveStatus').textContent = 'I could not reach the server just now.';
   }
 }
 
-function speakOut(text){
-  if (!('speechSynthesis' in window)) return;
+let liveMicEnabled = false;
+function speakOut(text, done){
+  if (!('speechSynthesis' in window)){ if (done) done(); return; }
   const clean = String(text)
     .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
-    .replace(/[•*#`]/g, '')
-    .slice(0, 700);
-  try {
-    speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.rate = 1.02;
-    utter.pitch = 1;
-    speechSynthesis.speak(utter);
-  } catch (e) {}
+    .replace(/[•*#`]/g, '');
+  const sentences = clean.match(/[^.!?\n]+[.!?]*\s*|\n+/g) || [clean];
+  const chunks = [];
+  let cur = '';
+  sentences.forEach(x => {
+    if (cur && (cur + x).length > 220){ chunks.push(cur); cur = x; } else { cur += x; }
+  });
+  if (cur.trim()) chunks.push(cur);
+  speechSynthesis.cancel();
+  const voice = speechSynthesis.getVoices().find(v => /orion/i.test(v.name));
+  let i = 0;
+  const next = () => {
+    if (i >= chunks.length){ if (done) done(); return; }
+    const u = new SpeechSynthesisUtterance(chunks[i++]);
+    if (voice) u.voice = voice;
+    u.onend = next;
+    u.onerror = next;
+    speechSynthesis.speak(u);
+  };
+  next();
 }
 /* ----------------------------- settings wiring ----------------------------- */
 function bindSetRows(name){
