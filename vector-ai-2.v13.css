@@ -886,3 +886,6 @@ html, body { height: 100%; overflow: hidden; }
 .provider-opt:hover{background:#222228}
 .provider-opt.on{font-weight:600;color:#fff}
 .provider-opt:disabled{opacity:.45;cursor:default}
+
+/* Autopilot was removed from the typing bar. */
+.autopilot-diamond{display:none!important}
