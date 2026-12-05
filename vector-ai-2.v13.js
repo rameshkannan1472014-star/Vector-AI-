@@ -1213,14 +1213,15 @@ function maybeProjectSuggestion(bodyEl, text){
 /* ---------------------------- image ask ---------------------------- */
 function wantsImageFromText(text, atts){
   if (atts && atts.some(a => a.kind === 'image')) return false;
-  const t = text || '';
-  // Building things (games, apps, pages, code, repos) is never a picture request,
-  // even when the message says "make" or "create".
-  const picture = /\b(image|images|picture|pictures|photo|photos|illustration|artwork|wallpaper|logo|drawing|painting|sketch)\b/i;
-  const building = /\b(game|app|website|web ?page|page|site|code|script|program|repo|repository|github|file|project|function|component)\b/i;
-  if (building.test(t) && !picture.test(t)) return false;
-  if (/\b(draw|paint|sketch)\b/i.test(t)) return true;
-  return picture.test(t) && /\b(create|make|generate|show|need|give|of|a|an)\b/i.test(t);
+  const t = String(text || '').trim();
+  // Any file, code, app, document or repo word means the person wants something built,
+  // even if the message also mentions images, pictures, photos or logos.
+  const buildWord = /\b(files?|folders?|code|scripts?|games?|websites?|web ?pages?|pages?|apps?|projects?|repos?|repository|github|components?|functions?|documents?|reports?|slides?|decks?|pdfs?|charts?|diagrams?|architecture|spreadsheets?|excel|html|css|javascript|python|upload|commit|push)\b/i;
+  if (buildWord.test(t)) return false;
+  // Explicit picture requests only.
+  if (/^\s*(please\s+)?((can|could) you\s+)?(draw|paint|sketch)\b/i.test(t)) return true;
+  if (/\b(picture|image|photo|drawing|painting|illustration|wallpaper|logo)s?\s+(of|about|showing)\b/i.test(t)) return true;
+  return /\b(generate|create|make|design)\s+(me\s+)?(an?\s+|some\s+)?(picture|image|photo|drawing|painting|illustration|wallpaper|logo)s?\b/i.test(t);
 }
 
 async function makeImage(text, atts){
