@@ -1623,6 +1623,8 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         except Exception as error:
             last_error = error
             text = str(error).lower()
+            if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
+                raise RuntimeError("I am getting too many requests. Please try again in a minute.") from error
             if not any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS):
                 raise
             logger.warning("Groq model %s unavailable, trying next: %s", model, error)
@@ -1909,6 +1911,10 @@ async def ask_ai(
                 )
             except Exception as groq_error:
                 error_text = str(groq_error)
+                # Out of quota or too many requests: tell the person to wait,
+                # instead of silently switching to another model.
+                if any(m in error_text.lower() for m in ("429", "rate limit", "rate_limit", "too many requests", "quota")):
+                    raise RuntimeError("I am getting too many requests. Please try again in a minute.") from groq_error
                 # Some Groq models may emit a tool-call response even though
                 # ordinary Groq chat is intentionally sent without tools.
                 # GitHub actions must be handled by Gemini's authenticated
@@ -2631,9 +2637,9 @@ If the user asks for a diagram, provide a simple diagram when useful.
             upstream_status = 429
         status_code = upstream_status if upstream_status in {429, 503, 504} else 502
         if status_code in {503, 504}:
-            public_message = "Gemini is temporarily busy. Please try again in a minute."
+            public_message = "The AI service is busy right now. Please try again in a minute."
         elif status_code == 429:
-            public_message = "The configured Gemini projects have reached their current quota. Please try again later."
+            public_message = "I am getting too many requests. Please try again in a minute."
         else:
             public_message = str(error)[:1000]
         raise HTTPException(
@@ -4515,7 +4521,7 @@ Do not claim that code was executed.
         if status_code in {503, 504}:
             public_message = "Gemini is temporarily busy. Please try the project chat again in a minute."
         elif status_code == 429:
-            public_message = "The configured Gemini projects have reached their current quota. Please try again later."
+            public_message = "I am getting too many requests. Please try again in a minute."
         else:
             public_message = str(error)[:1000]
         raise HTTPException(
