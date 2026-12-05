@@ -1748,15 +1748,28 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
     ]
     for _ in range(6):
         extra = {"max_completion_tokens":max_tokens} if "gpt-oss" in model else {"max_tokens":max_tokens}
+        first_step = len(messages) == 2
+        wants_action = bool(re.search(r"\b(upload|push|commit|save|add|create|write|update)\b", prompt, re.I))
         response = client.chat.completions.create(
-            model=model, messages=messages, tools=tools, tool_choice="auto",
+            model=model, messages=messages, tools=tools,
+            tool_choice="required" if (first_step and wants_action) else "auto",
             temperature=0.1, **extra
         )
         message = response.choices[0].message
         calls = message.tool_calls or []
         if not calls:
             return (message.content or "").strip() or "Groq returned no text."
-        messages.append(message.model_dump(exclude_none=True))
+        # Groq rejects the full response object (extra fields such as "reasoning")
+        # with HTTP 400 when it is sent back. Rebuild only the accepted fields.
+        messages.append({
+            "role": "assistant",
+            "content": message.content or "",
+            "tool_calls": [
+                {"id": c.id, "type": "function",
+                 "function": {"name": c.function.name, "arguments": c.function.arguments or "{}"}}
+                for c in calls
+            ],
+        })
         for call in calls:
             name = call.function.name
             try:
@@ -1866,9 +1879,15 @@ async def ask_ai(
         # This keeps repo listing, file writes, reads and repo creation off Gemini.
         if not github_token:
             raise RuntimeError("GitHub sign-in has expired. Sign in with GitHub again to reconnect.")
-        return await asyncio.to_thread(
-            generate_groq_github_response, prompt, github_token, max_tokens
-        )
+        try:
+            return await asyncio.to_thread(
+                generate_groq_github_response, prompt, github_token, max_tokens
+            )
+        except Exception as github_error:
+            text = str(github_error).lower()
+            if any(m in text for m in ("429", "rate limit", "rate_limit", "too many requests", "quota")):
+                raise RuntimeError("I am getting too many requests. Please try again in a minute.") from github_error
+            raise RuntimeError("GitHub request failed: " + str(github_error)[:300]) from github_error
 
     # Groq is the only text provider for all chat/coding/project tasks.
     # Do not silently fall back to exhausted Gemini projects or another provider.

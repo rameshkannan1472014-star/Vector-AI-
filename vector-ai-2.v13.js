@@ -362,6 +362,11 @@ function saveAnswer(index){
   if (!text){ toast('Nothing to save yet'); return; }
   notes.unshift('Vector said: ' + text.replace(/\s+/g, ' ').slice(0, 130));
   notes = notes.slice(0, 20);
+  writeLS(LS.notes, notes);
+  paintMemoryBadge();
+  toast('Saved to memory');
+}
+
 function rateAnswer(index, good){
   const store = readLS('vector.feedback.v1', []);
   store.unshift({ at: Date.now(), good: !!good, text: answerText(index).slice(0, 400) });
@@ -451,8 +456,6 @@ function copyText(text){
       .then(() => toast('Copied — paste it anywhere ✅'))
       .catch(() => toast('Copying is blocked in this browser'));
   } else { toast('Copying is not available in this browser'); }
-}
-
 }
 
 function sendText(text){
@@ -1118,10 +1121,13 @@ function maybeProjectSuggestion(bodyEl, text){
 function wantsImageFromText(text, atts){
   if (atts && atts.some(a => a.kind === 'image')) return false;
   const t = text || '';
-  // Don't treat 'create repository' / 'create a repo' as an image request —
-  // those are GitHub repo creation requests, not picture requests.
-  if (/\b(create|create a|make|generate)\b/i.test(t) && /\b(repo|repository|project|github)\b/i.test(t)) return false;
-  return /\b(draw|create|make|generate|show me a picture|an image of|i need an image|image)/i.test(t);
+  // Building things (games, apps, pages, code, repos) is never a picture request,
+  // even when the message says "make" or "create".
+  const picture = /\b(image|images|picture|pictures|photo|photos|illustration|artwork|wallpaper|logo|drawing|painting|sketch)\b/i;
+  const building = /\b(game|app|website|web ?page|page|site|code|script|program|repo|repository|github|file|project|function|component)\b/i;
+  if (building.test(t) && !picture.test(t)) return false;
+  if (/\b(draw|paint|sketch)\b/i.test(t)) return true;
+  return picture.test(t) && /\b(create|make|generate|show|need|give|of|a|an)\b/i.test(t);
 }
 
 async function makeImage(text, atts){
