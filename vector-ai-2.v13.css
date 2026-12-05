@@ -879,3 +879,10 @@ html, body { height: 100%; overflow: hidden; }
   .drawer.settings-fullscreen #drawerBody .settings-nav::before { display: none; }
   .drawer.settings-fullscreen #drawerBody .settings-nav button::before { display: none; }
 }
+
+/* Model menu opened from the typing bar */
+.provider-menu{position:fixed;z-index:80;min-width:200px;background:#17171b;border:1px solid #2a2a31;border-radius:12px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.provider-opt{display:block;width:100%;text-align:left;background:transparent;border:0;border-radius:8px;padding:9px 11px;color:#e4e4e7;font:inherit;font-size:13.5px;cursor:pointer}
+.provider-opt:hover{background:#222228}
+.provider-opt.on{font-weight:600;color:#fff}
+.provider-opt:disabled{opacity:.45;cursor:default}
