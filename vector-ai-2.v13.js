@@ -41,7 +41,8 @@ let turns = [];
 let activeId = null;
 let chats = [];
 
-let memory = { name: 'Ramesh', age: '12', about: '', preferences: '' };
+let memory = { name: '', age: '', about: '', preferences: '' };
+function greetWho(){ const n = String(memory.name || '').trim(); return n ? 'Hey ' + n + ',' : 'Hey there,'; }
 let notes = [];
 let projects = [];
 let activeProject = null;
@@ -129,14 +130,14 @@ function labelFor(m){
 }
 function setGreeting(m){
   const greetings = {
-    chat:    ['Hey Ramesh,', 'how are things going?', 'Ask anything, paste an error, or drop a file. Vector works through code, debugging and engineering problems with you.'],
-    code:    ['Hey Ramesh,', 'what should we build today?', 'Describe what you want and Vector will help you build it step by step.'],
-    debug:   ['Hey Ramesh,', 'what looks broken?', 'Paste the error or the stack trace and we will work out why it happens.'],
-    review:  ['Hey Ramesh,', 'what should I look at?', 'Paste your code and Vector will look for bugs, slow parts and easy wins.'],
-    diagram: ['Hey Ramesh,', 'what should we map out?', 'Describe the system and Vector will sketch how the pieces fit together.'],
-    image:   ['Hey Ramesh,', 'what picture should I make?', 'Describe a picture and Vector will generate it for you.']
+    chat:    [greetWho(), 'how are things going?', 'Ask anything, paste an error, or drop a file. Vector works through code, debugging and engineering problems with you.'],
+    code:    [greetWho(), 'what should we build today?', 'Describe what you want and Vector will help you build it step by step.'],
+    debug:   [greetWho(), 'what looks broken?', 'Paste the error or the stack trace and we will work out why it happens.'],
+    review:  [greetWho(), 'what should I look at?', 'Paste your code and Vector will look for bugs, slow parts and easy wins.'],
+    diagram: [greetWho(), 'what should we map out?', 'Describe the system and Vector will sketch how the pieces fit together.'],
+    image:   [greetWho(), 'what picture should I make?', 'Describe a picture and Vector will generate it for you.']
   };
-  const copy = greetings[m] || ['Hey Ramesh,', 'what can I help with?', 'Ask Vector anything, and I will help you out.'];
+  const copy = greetings[m] || [greetWho(), 'what can I help with?', 'Ask Vector anything, and I will help you out.'];
 
   $('heroTitle').innerHTML = escapeHtml(copy[0]) + '<span>' + escapeHtml(copy[1]) + '</span>';
   $('heroSub').textContent = copy[2];
@@ -368,6 +369,33 @@ function rateAnswer(index, good){
   toast(good ? 'Noted — more like this 👍' : 'Noted — I will try better 👎');
 }
 
+function saveCodeToRepo(index){
+  if (!(me && authProviders.github)){ toast('Connect GitHub first'); return; }
+  if (!(ghStore && ghStore.repo)){ toast('Choose a GitHub repo first'); return; }
+  const text = answerText(index);
+  const blocks = [...text.matchAll(/```([\w+-]*)\n([\s\S]*?)```/g)];
+  if (!blocks.length){ toast('No code in this answer'); return; }
+  const block = blocks[blocks.length - 1];
+  const extMap = { html: 'html', javascript: 'js', js: 'js', python: 'py', py: 'py', css: 'css', json: 'json', typescript: 'ts', java: 'java', text: 'txt' };
+  const ext = extMap[(block[1] || 'text').toLowerCase()] || 'txt';
+  const name = window.prompt('File name to save in ' + ghStore.repo, 'game.' + ext);
+  if (!name || !name.trim()) return;
+  const path = name.trim();
+  const content = block[2];
+  const base64 = btoa(unescape(encodeURIComponent(content)));
+  toast('Uploading ' + path + '…');
+  credFetch('/api/github/upload', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ repo: ghStore.repo, path, content_base64: base64, message: 'Add ' + path + ' from Vector AI' })
+  }).then(r => r.json().catch(() => null).then(result => {
+    if (!result || result.status !== 'success') {
+      throw new Error((result && (result.message || (result.detail && result.detail.message))) || 'GitHub rejected the upload.');
+    }
+    toast('Saved ' + path + ' to GitHub ✅');
+  })).catch(err => toast('Upload failed: ' + (err.message || 'unknown error')));
+}
+
 function readAloud(index){
   const text = answerText(index);
   if (!text){ toast('Nothing to read yet'); return; }
@@ -376,6 +404,8 @@ function readAloud(index){
     if (speechSynthesis.speaking){ speechSynthesis.cancel(); toast('Stopped reading'); return; }
     const clean = String(text).replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '').replace(/[•*#`]/g, '').slice(0, 2000);
     const u = new SpeechSynthesisUtterance(clean);
+    const orion = speechSynthesis.getVoices().find(v => /orion/i.test(v.name));
+    if (orion) u.voice = orion;
     u.rate = 1.02;
     u.onend = () => toast('Finished reading');
     speechSynthesis.speak(u);
@@ -447,6 +477,8 @@ const ICONS = {
   copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 5.5H6.5A1.5 1.5 0 0 0 5 7v8.5"/></svg>',
   up: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 20V9l4-6 1.7.9a3 3 0 0 1 1.5 3.4L13.5 9H19a2 2 0 0 1 2 2.4l-1.2 6.6A2 2 0 0 1 17.8 20H7Z"/><path d="M7 9.5H4V20h3"/></svg>',
   down: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v11l4 6 1.7-.9a3 3 0 0 0 1.5-3.4L13.5 15H19a2 2 0 0 0 2-2.4l-1.2-6.6A2 2 0 0 0 17.8 4H7Z"/><path d="M7 14.5H4V4h3"/></svg>',
+  cont: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h12"/><path d="m13 6 6 6-6 6"/></svg>',
+  repo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 20h14"/></svg>',
   speak: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9.5v5h3l5 4V5.5l-5 4H4Z"/><path d="M16.5 9a4.2 4.2 0 0 1 0 6"/><path d="M19 6.5a7.8 7.8 0 0 1 0 11"/></svg>',
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="8" r="1.6" fill="currentColor"/><circle cx="18" cy="12.5" r="1.6" fill="currentColor"/><path d="M2 12s3-4 8-4 8 4 8 4-3 4-8 4-8-4-8-4Z"/></svg>',
   retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4.5h-4.5"/></svg>',
@@ -471,7 +503,9 @@ function attachActions(msgEl, index){
     { icon: 'share', title: 'Share answer', run: () => shareAnswer(index) },
     { sep: true },
     { icon: 'retry', title: 'Try again', run: () => retryAt(index) },
-    { icon: 'branch', title: 'Branch into a new chat', run: () => branchChat(index) }
+    { icon: 'branch', title: 'Branch into a new chat', run: () => branchChat(index) },
+    { icon: 'cont', title: 'Continue from where it stopped', run: () => sendText('Continue from where you stopped. Do not repeat what you already wrote.') },
+    ...(/```/.test(answerText(index)) && ghStore && ghStore.repo ? [{ icon: 'repo', title: 'Save code to the GitHub repo', run: () => saveCodeToRepo(index) }] : [])
   ];
   spec.forEach(a => {
     if (a.sep){
@@ -483,7 +517,14 @@ function attachActions(msgEl, index){
     b.setAttribute('aria-label', a.title);
     b.title = a.title;
     b.innerHTML = ICONS[a.icon];
-    b.onclick = a.run;
+    b.onclick = () => {
+      try {
+        const out = a.run();
+        if (out && typeof out.catch === 'function') out.catch(err => toast('That did not work: ' + (err && err.message ? err.message : 'unknown error')));
+      } catch (err) {
+        toast('That did not work: ' + (err && err.message ? err.message : 'unknown error'));
+      }
+    };
     row.appendChild(b);
   });
   msgEl.appendChild(row);
@@ -545,19 +586,42 @@ async function loadProviders(){
     const pick = usable.find(p => p.id === 'groq') || usable[0] || providerList[0];
     if (pick){ provider = pick.id; providerName.textContent = pick.label; }
   } catch (e) {
-    providerName.textContent = 'Gemini';
+    providerName.textContent = 'Groq';
   }
 }
 
 if (providerTag){
-  providerTag.addEventListener('click', () => {
-    const usable = providerList.filter(p => p.configured);
-    if (usable.length < 2){ toast('This is the model your server is using'); return; }
-    const at = usable.findIndex(p => p.id === provider);
-    const next = usable[(at + 1) % usable.length];
-    provider = next.id;
-    providerName.textContent = next.label;
-    toast('Using ' + next.label);
+  providerTag.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const existing = document.getElementById('providerMenu');
+    if (existing){ existing.remove(); return; }
+    const menu = document.createElement('div');
+    menu.id = 'providerMenu';
+    menu.className = 'provider-menu';
+    const list = providerList.length ? providerList : [{ id: 'groq', label: 'Groq', configured: true }];
+    list.forEach(p => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'provider-opt' + (p.id === provider ? ' on' : '');
+      b.disabled = !p.configured;
+      b.textContent = p.label + (p.configured ? '' : ' (not set up)');
+      b.onclick = (ev) => {
+        ev.stopPropagation();
+        provider = p.id;
+        providerName.textContent = p.label;
+        menu.remove();
+        toast('Using ' + p.label);
+      };
+      menu.appendChild(b);
+    });
+    const rect = providerTag.getBoundingClientRect();
+    menu.style.left = Math.max(8, rect.left) + 'px';
+    menu.style.bottom = (window.innerHeight - rect.top + 8) + 'px';
+    document.body.appendChild(menu);
+  });
+  document.addEventListener('click', () => {
+    const m = document.getElementById('providerMenu');
+    if (m) m.remove();
   });
 }
 
@@ -621,7 +685,7 @@ function saveMemory(){
 }
 
 function resetMemory(){
-  memory = { name: 'Ramesh', age: '12', about: '', preferences: '' };
+  memory = { name: '', age: '', about: '', preferences: '' };
   notes = [];
   writeLS(LS.mem, memory);
   writeLS(LS.notes, notes);
@@ -967,14 +1031,26 @@ function answerMetaHtml(info){
   return '<div class="answer-meta">Answered by ' + escapeHtml(providerLabelFor(info.provider)) + model + '</div>';
 }
 
+let wlStarted = 0;
 function paintWorkLog(container, text){
-  // Shows what is really happening, not a canned sequence of steps.
   const info = providerList.find(p => p.id === provider) || {};
   const label = info.label || providerLabelFor(provider);
-  const model = info.model ? ' (' + info.model + ')' : '';
-  const onGitHub = !!(ghStore && ghStore.repo) && /\b(github|repo|commit|push|upload)\b/i.test(text || '');
-  const step = onGitHub ? 'Working with your GitHub repo' : 'Asking ' + label + model;
-  container.innerHTML = '<span class="wl"><span class="spin"></span>' + escapeHtml(step) + '…</span>';
+  const onGitHub = !!(ghStore && ghStore.repo) && /\b(github|repo|commit|push|upload|game)\b/i.test(text || '');
+  const phases = onGitHub
+    ? ['Reading your repo', 'Writing the code', 'Getting it ready']
+    : ['Sending to ' + label, label + ' is thinking', 'Writing the answer'];
+  wlStarted = Date.now();
+  container.innerHTML = '<span class="wl"><span class="spin"></span><span class="wl-text"></span></span>';
+  const paint = () => {
+    const el = container.querySelector('.wl-text');
+    if (!el) return;
+    const s = Math.floor((Date.now() - wlStarted) / 1000);
+    const phase = phases[Math.min(phases.length - 1, Math.floor(s / 5))];
+    el.textContent = phase + '… ' + s + 's';
+  };
+  if (wlTimer) clearInterval(wlTimer);
+  wlTimer = setInterval(paint, 1000);
+  paint();
 }
 
 function tickWorkLog(container){
@@ -1167,7 +1243,7 @@ function paintAccount(){
     $('ghBadge').textContent = 'Connected';
     $('authAction').textContent = 'Sign out';
   } else {
-    nm.textContent = memory.name || 'Ramesh';
+    nm.textContent = memory.name || '';
     plan.textContent = 'Signed out';
     av.textContent = String(memory.name || 'V').slice(0, 1).toUpperCase() || 'V';
     $('ghBadge').textContent = (authProviders.github || authProviders.google) ? 'Connect' : 'Set up';
