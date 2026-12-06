@@ -97,6 +97,18 @@ function uploadToRepo(path, content){
   })).catch(err => toast('Upload failed: ' + (err.message || 'unknown error')));
 }
 
+// What the next message makes: auto (detect from the words), files, or picture.
+let routeChoice = 'auto';
+function cycleRoute(){
+  routeChoice = routeChoice === 'auto' ? 'files' : routeChoice === 'files' ? 'picture' : 'auto';
+  const label = { auto: 'Auto', files: 'Files', picture: 'Picture' }[routeChoice];
+  const b = $('routeBtn');
+  if (b){ b.textContent = label; b.classList.toggle('on', routeChoice !== 'auto'); }
+  toast(routeChoice === 'auto' ? 'Auto: I decide from your words'
+      : routeChoice === 'files' ? 'Files: your message will make files'
+      : 'Picture: your message will make a picture');
+}
+
 let busy = false;
 let mode = 'chat';
 let provider = 'groq';
@@ -1001,7 +1013,7 @@ async function send(){
   let failed = false;
   let answerInfo = null;
   const bodyEl = addAI();
-  if (wantsImageFromText(text, attachments)) {
+  if (routeChoice === 'picture' || (routeChoice === 'auto' && wantsImageFromText(text, attachments))) {
     bodyEl.innerHTML = '<div class="img-placeholder">‘Making the picture…’</div>';
     const img = await makeImage(text, attachments);
     bodyEl.innerHTML = '';
@@ -1022,7 +1034,7 @@ async function send(){
     input.focus();
     return;
   }
-  const fileMode = isFileRequest(text);
+  const fileMode = routeChoice === 'files' || (routeChoice === 'auto' && isFileRequest(text));
   bodyEl.innerHTML = '<div class="work-log" id="wl"></div>';
   const wl = $('wl');
   wl && paintWorkLog(wl, text);
