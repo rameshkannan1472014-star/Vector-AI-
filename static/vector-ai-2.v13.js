@@ -453,37 +453,70 @@ const ICONS = {
   branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="5" r="2.2"/><circle cx="7" cy="19" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 7.2v9.6"/><path d="M17 11.2c0 4.2-4 3.4-6.5 4.6"/></svg>'
 };
 
-function requestedOutputFileName(userText, language){
+function isFileCreationRequest(userText){
+  const t = String(userText || '');
+  const action = /\b(create|make|build|write|generate|save|export|turn)\b/i.test(t);
+  const target = /\b(file|download|game|snake|app|application|website|web app|webpage|script|program|code|\w+\.(?:html|htm|js|css|py|txt|json))\b/i.test(t);
+  return action && target;
+}
+
+function requestedOutputFileName(userText, language, index){
   const t = String(userText || '').toLowerCase();
   const explicit = String(userText || '').match(/([a-z0-9_-]+\.(?:html|htm|js|css|py|txt|json))/i);
   if (explicit) return explicit[1];
   if (/snake/.test(t)) return 'snake.html';
   if (/\b(game|website|web app|webpage)\b/.test(t)) return 'index.html';
   const ext = {html:'html',javascript:'js',js:'js',python:'py',py:'py',css:'css',json:'json'}[String(language || '').toLowerCase()] || 'txt';
-  return 'generated-file.' + ext;
+  return index ? 'generated-file-' + (index + 1) + '.' + ext : 'generated-file.' + ext;
 }
 
 function extractGeneratedFiles(answer, userText){
-  const t = String(userText || '');
-  if (!/\b(create|make|build|write|generate|save|export)\b/i.test(t) ||
-      !/\b(file|game|snake|app|application|website|web app|script|program|code)\b/i.test(t)) return [];
+  if (!isFileCreationRequest(userText)) return [];
+  const source = String(answer || '').trim();
+  if (!source) return [];
   const blocks = [];
-  const re = /```([a-zA-Z0-9_+#.-]*)\s*\n([\s\S]*?)```/g;
+  const re = /\x60{3}([a-zA-Z0-9_+#.-]*)\s*\n([\s\S]*?)\x60{3}/g;
   let match;
-  while ((match = re.exec(String(answer || ''))) !== null){
-    const code = (match[2] || '').replace(/^\s+|\s+$/g, '');
-    if (code) blocks.push({ language: match[1] || 'text', content: code });
+  while ((match = re.exec(source)) !== null){
+    const code = (match[2] || '').trim();
+    if (code) blocks.push({ language: match[1] || '', content: code });
   }
-  if (!blocks.length) return [];
-  const files = [];
-  blocks.forEach((block, index) => {
-    let name = requestedOutputFileName(t, block.language);
-    if (index > 0 && /snake|game/.test(t)) name = 'game-' + index + '.' + (block.language === 'javascript' ? 'js' : 'txt');
-    files.push({ name: name, language: block.language, content: block.content });
-  });
-  return files;
-}
 
+  // Some model responses contain source code without Markdown fences.
+  // Detect common source signatures and keep the source, not its prose preface.
+  if (!blocks.length){
+    const candidates = [
+      {language:'html', re:/<!doctype\s+html|<html[\s>]|<canvas[\s>]/i},
+      {language:'python', re:/^(?:#!.*python|from\s+\w+\s+import\s+|import\s+\w+|def\s+\w+\s*\(|class\s+\w+\s*[:(])/m},
+      {language:'javascript', re:/^(?:const|let|var|function|async\s+function|class)\s+\w+|document\.|window\.|console\.(?:log|error)|=>/m},
+      {language:'css', re:/^[.#@][\w-]+[\s,{]/m},
+      {language:'json', re:/^\s*[{[]/}
+    ];
+    let chosen = null, start = -1;
+    for (const candidate of candidates){
+      const found = candidate.re.exec(source);
+      if (found && (start < 0 || found.index < start)){
+        chosen = candidate; start = found.index;
+      }
+    }
+    if (chosen){
+      const code = source.slice(start).trim();
+      if (code.length > 20) blocks.push({language:chosen.language,content:code});
+    }
+  }
+
+  if (!blocks.length) return [];
+  const seen = new Set();
+  return blocks.map((block,index) => {
+    let name = requestedOutputFileName(userText, block.language, index);
+    if (seen.has(name)){
+      const dot = name.lastIndexOf('.');
+      name = name.slice(0,dot) + '-' + (index + 1) + name.slice(dot);
+    }
+    seen.add(name);
+    return {name,language:block.language || 'text',content:block.content};
+  });
+}
 function renderGeneratedFiles(container, files){
   if (!container || !Array.isArray(files) || !files.length) return;
   const panel = document.createElement('div');
@@ -959,7 +992,7 @@ async function send(){
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        prompt: STYLE + '\n\n' + text,
+        prompt: STYLE + '\n\n' + text + (isFileCreationRequest(text) ? '\n\nFILE OUTPUT REQUIREMENT: Return the complete requested artifact in one fenced code block with the correct language tag. Do not replace the source with a description or omit code. Keep explanations outside the code block.' : ''),
         provider: hasImages ? 'gemini' : provider,
         history: history,
         memory: memoryPayload(),

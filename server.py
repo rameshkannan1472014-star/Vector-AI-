@@ -1608,6 +1608,11 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         extra = {}
         if "gpt-oss" in model:
             extra["extra_body"] = {"reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")}
+            token_limit = {"max_completion_tokens": max_tokens}
+        else:
+            # Llama models on Groq use max_tokens; using the GPT-OSS token
+            # parameter here can produce a 400 Bad Request.
+            token_limit = {"max_tokens": max_tokens}
         try:
             response = client.chat.completions.create(
                 model=model,
@@ -1615,7 +1620,7 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
                     {"role": "system", "content": SYSTEM_INSTRUCTION},
                     {"role": "user", "content": prompt},
                 ],
-                max_completion_tokens=max_tokens,
+                **token_limit,
                 **extra,
             )
             LAST_GROQ_MODEL["name"] = model
@@ -1625,9 +1630,12 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
             text = str(error).lower()
             if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
                 raise RuntimeError("I am getting too many requests. Please try again in a minute.") from error
-            if not any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS):
+            # Retry model-specific 400/invalid-parameter errors with fallback models.
+            is_bad_request = any(marker in text for marker in ("400", "bad request", "invalid_request_error", "unsupported parameter"))
+            is_model_missing = any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS)
+            if not (is_model_missing or is_bad_request):
                 raise
-            logger.warning("Groq model %s unavailable, trying next: %s", model, error)
+            logger.warning("Groq model %s rejected the request; trying next model: %s", model, error)
     if response is None:
         raise last_error or RuntimeError("No Groq model is available.")
     answer = response.choices[0].message.content
