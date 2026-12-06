@@ -178,7 +178,7 @@
           </div>
         </div>
 
-        <div class="fineprint">Vector can make mistakes. Verify important code. <span style="opacity:.6">Build 2026-12-08-d</span></div>
+        <div class="fineprint">Vector can make mistakes. Verify important code. <span style="opacity:.6">Build 2026-12-08-e</span></div>
       </div>
     </div>
   </main>
@@ -303,6 +303,24 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<script>
+/* On-screen error bar: shows the first JavaScript error on the phone, so it can be reported exactly. */
+(function(){
+  function show(msg){
+    var b = document.getElementById('jsErrorBar');
+    if (!b){
+      b = document.createElement('div');
+      b.id = 'jsErrorBar';
+      b.style.cssText = 'position:fixed;left:8px;right:8px;bottom:8px;z-index:999;background:#7f1d1d;color:#fff;font:12px/1.4 monospace;padding:8px 10px;border-radius:8px;white-space:pre-wrap;';
+      b.onclick = function(){ b.remove(); };
+      document.body.appendChild(b);
+    }
+    b.textContent = 'Vector error (tap to hide): ' + msg;
+  }
+  window.addEventListener('error', function(e){ show((e.message || 'unknown') + ' at ' + ((e.filename || '').split('/').pop()) + ':' + (e.lineno || '')); });
+  window.addEventListener('unhandledrejection', function(e){ show('promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason))); });
+})();
+</script>
 <script src="/static/vector-ai-2.v13.js?v=fixes-20261208"></script>
 <script>
 // Explicit global Settings route, installed after the main app script is loaded.
