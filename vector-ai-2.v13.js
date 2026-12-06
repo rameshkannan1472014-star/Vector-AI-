@@ -38,6 +38,7 @@ const FILE_RULE = '\n\n[When you create files: give each file as its own code bl
 function isFileRequest(text){
   const t = text || '';
   if (wantsImageFromText(t, [])) return false;
+  if (/\bfiles?\b/i.test(t)) return true;
   return /\b(create|make|write|generate|build|save|update|edit)\b/i.test(t) &&
          /\b(files?|documents?|scripts?|code|games?|websites?|web ?pages?|pages?|apps?|projects?|repos?|repository|components?|functions?)\b/i.test(t);
 }
@@ -95,24 +96,6 @@ function uploadToRepo(path, content){
     }
     toast('Saved ' + path + ' to GitHub ✅');
   })).catch(err => toast('Upload failed: ' + (err.message || 'unknown error')));
-}
-
-// What the next message makes: auto (detect from the words), files, or picture.
-let routeChoice = 'auto';
-function cycleRoute(){
-  routeChoice = routeChoice === 'auto' ? 'files' : routeChoice === 'files' ? 'picture' : 'auto';
-  const label = { auto: 'Auto', files: 'File', picture: 'Picture' }[routeChoice];
-  const hint = {
-    auto: 'Ask anything, paste an error, or drop a file.',
-    files: 'Describe the file you want, e.g. a snake game in html',
-    picture: 'Describe the picture you want, e.g. a fox in the snow'
-  }[routeChoice];
-  const b = $('routeBtn');
-  if (b){ b.textContent = label; b.classList.toggle('on', routeChoice !== 'auto'); }
-  if (input){ input.placeholder = hint; }
-  toast(routeChoice === 'auto' ? 'Auto: Vector decides from your words'
-      : routeChoice === 'files' ? 'File mode: your next message makes a file'
-      : 'Picture mode: your next message makes a picture');
 }
 
 let busy = false;

@@ -178,7 +178,7 @@
           </div>
         </div>
 
-        <div class="fineprint">Vector can make mistakes. Verify important code. <span style="opacity:.6">Build 2026-12-08-e</span></div>
+        <div class="fineprint">Vector can make mistakes. Verify important code. <span style="opacity:.6">Build 2026-12-08-g</span></div>
       </div>
     </div>
   </main>
@@ -320,6 +320,33 @@
   window.addEventListener('error', function(e){ show((e.message || 'unknown') + ' at ' + ((e.filename || '').split('/').pop()) + ':' + (e.lineno || '')); });
   window.addEventListener('unhandledrejection', function(e){ show('promise: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason))); });
 })();
+</script>
+<script>
+/* Route button: lives in the page itself so it works even if the main script fails to load. */
+// On phones the chat list is an overlay; start it closed so it never covers the composer.
+if (window.innerWidth <= 900){
+  var sb = document.getElementById('sidebar');
+  if (sb) sb.classList.add('hidden');
+}
+var routeChoice = 'auto';
+function cycleRoute(){
+  routeChoice = routeChoice === 'auto' ? 'files' : routeChoice === 'files' ? 'picture' : 'auto';
+  var label = { auto: 'Auto', files: 'File', picture: 'Picture' }[routeChoice];
+  var hint = {
+    auto: 'Ask anything, paste an error, or drop a file.',
+    files: 'Describe the file you want, e.g. a snake game in html',
+    picture: 'Describe the picture you want, e.g. a fox in the snow'
+  }[routeChoice];
+  var b = document.getElementById('routeBtn');
+  if (b){ b.textContent = label; b.classList.toggle('on', routeChoice !== 'auto'); }
+  var inp = document.getElementById('input');
+  if (inp){ inp.placeholder = hint; }
+  if (typeof toast === 'function'){
+    toast(routeChoice === 'auto' ? 'Auto: Vector decides from your words'
+        : routeChoice === 'files' ? 'File mode: your next message makes a file'
+        : 'Picture mode: your next message makes a picture');
+  }
+}
 </script>
 <script src="/static/vector-ai-2.v13.js?v=fixes-20261208"></script>
 <script>
