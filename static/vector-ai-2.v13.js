@@ -1029,17 +1029,23 @@ function wantsImageFromText(text, atts){
   const t = String(text || '');
   const route = (typeof routeChoice !== 'undefined' ? routeChoice : 'auto');
 
-  // Explicit composer choice always wins.
+  // Code and file intent always wins over the picture-mode toggle.
+  // This prevents games (including Snake) from being sent to image generation.
+  const asksForBuild = /\b(create|make|build|write|generate|code|program|develop|save|export|make me)\b/i.test(t);
+  const isSoftwareOrFile = /\b(game|snake|file|source\s*code|code|program|script|html|css|javascript|typescript|python|\.html|\.js|\.py|website|web\s*app|app|application|software|calculator|runner|platformer|project|tool)\b/i.test(t);
+  const explicitFileIntent = /\b(create|make|build|write|generate|save|export)\b.{0,80}\b(file|game|app|application|website|web\s*app|script|program|code)\b/i.test(t)
+    || /\b(game|snake|app|application|website|script|program|code)\b.{0,50}\b(file|code|html|javascript|python)\b/i.test(t);
+  if ((asksForBuild && isSoftwareOrFile) || explicitFileIntent) return false;
+
+  // An explicit File choice also routes to chat/code, never image generation.
   if (route === 'files') return false;
-  if (route === 'picture') return true;
 
-  // A request to build software must never be sent to the image generator.
-  // This includes games (e.g. Snake), scripts, source files and web apps.
-  const asksForBuild = /\b(create|make|build|write|generate|code|program|develop|save|export)\b/i.test(t);
-  const isSoftwareOrFile = /\b(game|snake|file|source\s*code|code|program|script|html|css|javascript|typescript|python|\.html|\.js|\.py|website|web\s*app|app|application|software|calculator|runner|platformer)\b/i.test(t);
-  if (asksForBuild && isSoftwareOrFile) return false;
+  // Picture mode applies only when the message is actually asking for artwork.
+  if (route === 'picture') {
+    return /\b(picture|image|photo|photograph|illustration|wallpaper|artwork|portrait|draw|paint)\b/i.test(t);
+  }
 
-  // Only send clearly visual requests to image generation in Auto mode.
+  // Auto mode sends only clearly visual requests to image generation.
   return /\b(picture|image|photo|photograph|illustration|wallpaper|artwork|portrait)\b/i.test(t)
     || /\b(draw|paint)\s+(me\s+)?(a|an)\s+(picture|image|photo|illustration|portrait)\b/i.test(t)
     || /\b(show\s+me\s+a\s+picture|an\s+image\s+of|i\s+need\s+an\s+image)\b/i.test(t);
