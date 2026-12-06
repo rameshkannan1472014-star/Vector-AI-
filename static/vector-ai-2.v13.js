@@ -453,6 +453,66 @@ const ICONS = {
   branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="5" r="2.2"/><circle cx="7" cy="19" r="2.2"/><circle cx="17" cy="9" r="2.2"/><path d="M7 7.2v9.6"/><path d="M17 11.2c0 4.2-4 3.4-6.5 4.6"/></svg>'
 };
 
+function requestedOutputFileName(userText, language){
+  const t = String(userText || '').toLowerCase();
+  const explicit = String(userText || '').match(/([a-z0-9_-]+\.(?:html|htm|js|css|py|txt|json))/i);
+  if (explicit) return explicit[1];
+  if (/snake/.test(t)) return 'snake.html';
+  if (/\b(game|website|web app|webpage)\b/.test(t)) return 'index.html';
+  const ext = {html:'html',javascript:'js',js:'js',python:'py',py:'py',css:'css',json:'json'}[String(language || '').toLowerCase()] || 'txt';
+  return 'generated-file.' + ext;
+}
+
+function extractGeneratedFiles(answer, userText){
+  const t = String(userText || '');
+  if (!/\b(create|make|build|write|generate|save|export)\b/i.test(t) ||
+      !/\b(file|game|snake|app|application|website|web app|script|program|code)\b/i.test(t)) return [];
+  const blocks = [];
+  const re = /```([a-zA-Z0-9_+#.-]*)\s*\n([\s\S]*?)```/g;
+  let match;
+  while ((match = re.exec(String(answer || ''))) !== null){
+    const code = (match[2] || '').replace(/^\s+|\s+$/g, '');
+    if (code) blocks.push({ language: match[1] || 'text', content: code });
+  }
+  if (!blocks.length) return [];
+  const files = [];
+  blocks.forEach((block, index) => {
+    let name = requestedOutputFileName(t, block.language);
+    if (index > 0 && /snake|game/.test(t)) name = 'game-' + index + '.' + (block.language === 'javascript' ? 'js' : 'txt');
+    files.push({ name: name, language: block.language, content: block.content });
+  });
+  return files;
+}
+
+function renderGeneratedFiles(container, files){
+  if (!container || !Array.isArray(files) || !files.length) return;
+  const panel = document.createElement('div');
+  panel.className = 'generated-files';
+  panel.style.cssText = 'margin:12px 0;padding:12px;border:1px solid var(--border,#333);border-radius:12px;background:var(--panel,#111);';
+  const heading = document.createElement('div');
+  heading.textContent = 'Created file' + (files.length > 1 ? 's' : '');
+  heading.style.cssText = 'font-weight:600;margin-bottom:9px;';
+  panel.appendChild(heading);
+  files.forEach(file => {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;';
+    const name = document.createElement('span');
+    name.textContent = file.name;
+    name.style.cssText = 'font-size:13px;overflow-wrap:anywhere;';
+    const download = document.createElement('a');
+    const blob = new Blob([file.content], {type:'text/plain;charset=utf-8'});
+    const url = URL.createObjectURL(blob);
+    download.href = url;
+    download.download = file.name;
+    download.textContent = 'Download';
+    download.style.cssText = 'color:var(--accent,#3987ff);font-weight:600;text-decoration:none;white-space:nowrap;';
+    row.appendChild(name);
+    row.appendChild(download);
+    panel.appendChild(row);
+  });
+  container.appendChild(panel);
+}
+
 function attachActions(msgEl, index){
   if (!msgEl) return;
   const old = msgEl.querySelector('.msg-actions');
@@ -522,6 +582,7 @@ function paintThread(){
     else {
       const body = addAI();
       body.innerHTML = plainRender(m.content);
+      if (m.files && m.files.length) renderGeneratedFiles(body.parentElement, m.files);
       attachActions(body.parentElement, i);
     }
   });
@@ -928,10 +989,12 @@ async function send(){
 
   const last = turns.length - 1;
   if (!failed){
-    turns.push({ role: 'assistant', content: String(answer) });
+    const generatedFiles = extractGeneratedFiles(answer, text);
+    turns.push({ role: 'assistant', content: String(answer), files: generatedFiles });
     const textEl = document.createElement('div');
     textEl.innerHTML = plainRender(answer);
     bodyEl.parentNode.appendChild(textEl);
+    if (generatedFiles.length) renderGeneratedFiles(bodyEl.parentElement, generatedFiles);
   } else {
     bodyEl.innerHTML = plainRender(answer);
   }
