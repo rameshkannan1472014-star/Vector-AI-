@@ -101,12 +101,18 @@ function uploadToRepo(path, content){
 let routeChoice = 'auto';
 function cycleRoute(){
   routeChoice = routeChoice === 'auto' ? 'files' : routeChoice === 'files' ? 'picture' : 'auto';
-  const label = { auto: 'Auto', files: 'Files', picture: 'Picture' }[routeChoice];
+  const label = { auto: 'Auto', files: 'File', picture: 'Picture' }[routeChoice];
+  const hint = {
+    auto: 'Ask anything, paste an error, or drop a file.',
+    files: 'Describe the file you want, e.g. a snake game in html',
+    picture: 'Describe the picture you want, e.g. a fox in the snow'
+  }[routeChoice];
   const b = $('routeBtn');
   if (b){ b.textContent = label; b.classList.toggle('on', routeChoice !== 'auto'); }
-  toast(routeChoice === 'auto' ? 'Auto: I decide from your words'
-      : routeChoice === 'files' ? 'Files: your message will make files'
-      : 'Picture: your message will make a picture');
+  if (input){ input.placeholder = hint; }
+  toast(routeChoice === 'auto' ? 'Auto: Vector decides from your words'
+      : routeChoice === 'files' ? 'File mode: your next message makes a file'
+      : 'Picture mode: your next message makes a picture');
 }
 
 let busy = false;
