@@ -10,4 +10,7 @@ import github_auth
 
 github_auth.install(app, APP_TITLE)
 
+from coding_knowledge import router as coding_knowledge_router
+app.include_router(coding_knowledge_router)
+
 __all__ = ['app']
