@@ -2445,9 +2445,9 @@ If the user asks for a diagram, provide a simple diagram when useful.
         # Retrieve approved coding references from PostgreSQL for relevant coding questions.
         # Retrieval is optional and must never break ordinary chat if the DB is unavailable.
         if re.search(
-            r"\\b(code|coding|program|programming|python|javascript|typescript|html|css|"
+            r"\b(code|coding|program|programming|python|javascript|typescript|html|css|"
             r"react|node|fastapi|api|debug|bug|error|function|class|database|sql|"
-            r"algorithm|framework|library|compiler|git|github|deploy|website|app|game)\\b",
+            r"algorithm|framework|library|compiler|git|github|deploy|website|app|game)\b",
             request.prompt or "", re.IGNORECASE
         ):
             try:
@@ -2456,7 +2456,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     retrieve_knowledge_context, request.prompt, 5, 9000
                 )
                 if _knowledge_context:
-                    prompt += "\\n\\n" + _knowledge_context + (
+                    prompt += "\n\n" + _knowledge_context + (
                         "\\n\\nUse these retrieved references when relevant. "
                         "Explain when a reference does not directly answer the question. "
                         "Do not claim the database contains knowledge if no references were retrieved."
@@ -2475,7 +2475,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
         # Give a deterministic UI instruction instead of letting the model
         # pretend that a draft or checklist is ready to publish.
         _yt_publish_intent = bool(re.search(
-            r"\\b(upload|publish|post)\\b.{0,80}\\byoutube\\b|\\byoutube\\b.{0,80}\\b(upload|publish|post)\\b",
+            r"\b(upload|publish|post)\\b.{0,80}\\byoutube\\b|\\byoutube\\b.{0,80}\\b(upload|publish|post)\b",
             request.prompt or "", re.IGNORECASE | re.DOTALL
         ))
         if _yt_publish_intent:
