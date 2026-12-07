@@ -6,3 +6,4 @@ openai
 cryptography
 python-multipart
 playwright
+psycopg[binary]>=3.2,<4
