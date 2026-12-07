@@ -2442,6 +2442,28 @@ If the user asks for calculations, show the calculation clearly.
 If the user asks for a diagram, provide a simple diagram when useful.
 """
 
+        # Retrieve approved coding references from PostgreSQL for relevant coding questions.
+        # Retrieval is optional and must never break ordinary chat if the DB is unavailable.
+        if re.search(
+            r"\\b(code|coding|program|programming|python|javascript|typescript|html|css|"
+            r"react|node|fastapi|api|debug|bug|error|function|class|database|sql|"
+            r"algorithm|framework|library|compiler|git|github|deploy|website|app|game)\\b",
+            request.prompt or "", re.IGNORECASE
+        ):
+            try:
+                from coding_knowledge import retrieve_knowledge_context
+                _knowledge_context = await asyncio.to_thread(
+                    retrieve_knowledge_context, request.prompt, 5, 9000
+                )
+                if _knowledge_context:
+                    prompt += "\\n\\n" + _knowledge_context + (
+                        "\\n\\nUse these retrieved references when relevant. "
+                        "Explain when a reference does not directly answer the question. "
+                        "Do not claim the database contains knowledge if no references were retrieved."
+                    )
+            except Exception:
+                logger.exception("Coding knowledge retrieval failed; continuing without RAG.")
+
         provider = normalize_provider(
             request.provider
         )
