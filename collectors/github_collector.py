@@ -55,7 +55,7 @@ REPOSITORIES = [
 ]
 
 
-def request_bytes(url: str, accept: str = "application/vnd.github+json") -> bytes:
+def request_bytes(url: str, accept: str = "application/vnd.github+json", max_bytes: int = 5_000_000) -> bytes:
     headers = {
         "User-Agent": "Vector-Coding-Knowledge-Collector/1.0",
         "Accept": accept,
@@ -66,7 +66,7 @@ def request_bytes(url: str, accept: str = "application/vnd.github+json") -> byte
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=25) as response:
-                return response.read(MAX_FILE_BYTES + 1)
+                return response.read(max_bytes + 1)
         except urllib.error.HTTPError as exc:
             if exc.code in (403, 429) and attempt < 2:
                 retry_after = exc.headers.get("Retry-After")
@@ -177,7 +177,7 @@ def collect_repo(full_name: str) -> tuple[int, int]:
     saved = 0
     for path, download_url in files[: MAX_DOCS_PER_REPO + 1]:
         try:
-            raw = request_bytes(download_url, accept="text/plain")
+            raw = request_bytes(download_url, accept="text/plain", max_bytes=MAX_FILE_BYTES)
             if len(raw) > MAX_FILE_BYTES:
                 print(f"  Skipped large file: {path}")
                 continue
