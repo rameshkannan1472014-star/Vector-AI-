@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: read
+  issues: read
+  pull-requests: read
 
 concurrency:
   group: vector-github-knowledge-collector
@@ -54,3 +56,12 @@ jobs:
           VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
           MAX_DISCOVERED_PER_TOPIC: "3"
         run: python collectors/github_discovery_collector.py
+
+      - name: Index GitHub issue, pull request and discussion metadata
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
+          VECTOR_ACTIVITY_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/github-activity/ingest
+          MAX_ACTIVITY_REPOS: "12"
+          MAX_ACTIVITY_ITEMS_PER_REPO: "8"
+        run: python collectors/github_activity_collector.py
