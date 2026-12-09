@@ -53,6 +53,26 @@ def _ensure_schema(conn) -> None:
         CREATE INDEX IF NOT EXISTS idx_knowledge_documents_language
         ON knowledge_documents (language)
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS github_activity_index (
+            id BIGSERIAL PRIMARY KEY,
+            repository TEXT NOT NULL,
+            item_type TEXT NOT NULL CHECK (item_type IN ('issue', 'pull_request', 'discussion')),
+            title TEXT NOT NULL,
+            url TEXT NOT NULL UNIQUE,
+            state TEXT,
+            labels JSONB NOT NULL DEFAULT '[]'::jsonb,
+            category TEXT,
+            comments_count INTEGER NOT NULL DEFAULT 0,
+            created_at_source TIMESTAMPTZ,
+            updated_at_source TIMESTAMPTZ,
+            fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+    conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_github_activity_repository
+        ON github_activity_index (repository, updated_at_source DESC)
+    """)
 
 
 class KnowledgeDocument(BaseModel):
@@ -74,7 +94,8 @@ def knowledge_status():
         with _connect() as conn:
             _ensure_schema(conn)
             count = conn.execute("SELECT COUNT(*) AS total FROM knowledge_documents").fetchone()["total"]
-        return {"configured": True, "database": "connected", "documents": count}
+            activity_count = conn.execute("SELECT COUNT(*) AS total FROM github_activity_index").fetchone()["total"]
+        return {"configured": True, "database": "connected", "documents": count, "github_activity_items": activity_count}
     except HTTPException:
         raise
     except Exception as exc:
@@ -121,6 +142,105 @@ def ingest_document(
         return {"saved": True, "document_id": row["id"]}
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Could not save the knowledge document.") from exc
+
+
+class GitHubActivityItem(BaseModel):
+    repository: str = Field(min_length=3, max_length=200)
+    item_type: str
+    title: str = Field(min_length=1, max_length=500)
+    url: str = Field(min_length=12, max_length=2000)
+    state: Optional[str] = Field(default=None, max_length=40)
+    labels: list[str] = Field(default_factory=list, max_length=30)
+    category: Optional[str] = Field(default=None, max_length=120)
+    comments_count: int = Field(default=0, ge=0, le=1000000)
+    created_at_source: Optional[datetime] = None
+    updated_at_source: Optional[datetime] = None
+
+    def model_post_init(self, __context):
+        if self.item_type not in {"issue", "pull_request", "discussion"}:
+            raise ValueError("Unsupported GitHub activity type")
+        if not self.url.startswith("https://github.com/"):
+            raise ValueError("Only public GitHub item URLs are accepted")
+
+
+class GitHubActivityBatch(BaseModel):
+    items: list[GitHubActivityItem] = Field(min_length=1, max_length=100)
+
+
+@router.post("/github-activity/ingest")
+def ingest_github_activity(
+    batch: GitHubActivityBatch,
+    x_vector_collector_key: str = Header(default="", alias="X-Vector-Collector-Key"),
+):
+    expected = os.getenv("VECTOR_COLLECTOR_KEY", "").strip()
+    if not expected or not secrets.compare_digest(x_vector_collector_key, expected):
+        raise HTTPException(status_code=401, detail="Collector authentication failed.")
+    try:
+        from psycopg.types.json import Jsonb
+        saved = 0
+        with _connect() as conn:
+            _ensure_schema(conn)
+            for item in batch.items:
+                row = conn.execute("""
+                    INSERT INTO github_activity_index
+                        (repository, item_type, title, url, state, labels, category,
+                         comments_count, created_at_source, updated_at_source, fetched_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())
+                    ON CONFLICT (url) DO UPDATE SET
+                        repository=EXCLUDED.repository,
+                        item_type=EXCLUDED.item_type,
+                        title=EXCLUDED.title,
+                        state=EXCLUDED.state,
+                        labels=EXCLUDED.labels,
+                        category=EXCLUDED.category,
+                        comments_count=EXCLUDED.comments_count,
+                        created_at_source=EXCLUDED.created_at_source,
+                        updated_at_source=EXCLUDED.updated_at_source,
+                        fetched_at=NOW()
+                    RETURNING id
+                """, (
+                    item.repository, item.item_type, item.title, item.url, item.state,
+                    Jsonb(item.labels), item.category, item.comments_count,
+                    item.created_at_source, item.updated_at_source
+                )).fetchone()
+                saved += int(row is not None)
+        return {"saved": saved, "metadata_only": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Could not save GitHub activity metadata.") from exc
+
+
+@router.get("/github-activity")
+def search_github_activity(
+    q: str = Query(default="", max_length=300),
+    repository: Optional[str] = Query(default=None, max_length=200),
+    item_type: Optional[str] = Query(default=None, pattern="^(issue|pull_request|discussion)$"),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    try:
+        with _connect() as conn:
+            _ensure_schema(conn)
+            rows = conn.execute("""
+                SELECT repository, item_type, title, url, state, labels, category,
+                       comments_count, created_at_source, updated_at_source, fetched_at
+                FROM github_activity_index
+                WHERE (%s = '' OR title ILIKE %s OR repository ILIKE %s
+                       OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS label
+                                  WHERE label ILIKE %s))
+                  AND (%s IS NULL OR repository = %s)
+                  AND (%s IS NULL OR item_type = %s)
+                ORDER BY updated_at_source DESC NULLS LAST, fetched_at DESC
+                LIMIT %s
+            """, (
+                q, f"%{q}%", f"%{q}%", f"%{q}%",
+                repository, repository, item_type, item_type, limit
+            )).fetchall()
+        return {"results": rows, "count": len(rows), "metadata_only": True}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="GitHub activity search is unavailable.") from exc
 
 
 @router.get("/search")
