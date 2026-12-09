@@ -1,6 +1,11 @@
 name: Vector GitHub Knowledge Collector
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "collectors/**"
+      - ".github/workflows/knowledge-collector.yml"
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
