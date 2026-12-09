@@ -46,3 +46,11 @@ jobs:
           VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
           MAX_DOCS_PER_FRAMEWORK: "6"
         run: python collectors/framework_docs_collector.py
+
+      - name: Discover licensed GitHub coding repositories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
+          VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
+          MAX_DISCOVERED_PER_TOPIC: "3"
+        run: python collectors/github_discovery_collector.py
