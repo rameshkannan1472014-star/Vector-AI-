@@ -33,3 +33,11 @@ jobs:
           MAX_REPOS_PER_RUN: "12"
           MAX_DOCS_PER_REPO: "4"
         run: python collectors/github_collector.py
+
+      - name: Collect focused framework documentation
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
+          VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
+          MAX_DOCS_PER_FRAMEWORK: "6"
+        run: python collectors/framework_docs_collector.py
