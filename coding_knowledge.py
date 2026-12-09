@@ -226,8 +226,8 @@ def search_github_activity(
                        comments_count, created_at_source, updated_at_source, fetched_at
                 FROM github_activity_index
                 WHERE (%s = '' OR title ILIKE %s OR repository ILIKE %s
-                       OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS label
-                                  WHERE label ILIKE %s))
+                       OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(labels) AS label(value)
+                                  WHERE value ILIKE %s))
                   AND (%s IS NULL OR repository = %s)
                   AND (%s IS NULL OR item_type = %s)
                 ORDER BY updated_at_source DESC NULLS LAST, fetched_at DESC
