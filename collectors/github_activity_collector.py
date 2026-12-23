@@ -162,12 +162,26 @@ def main() -> int:
             headers={"Content-Type": "application/json", "X-Vector-Collector-Key": KEY},
             method="POST",
         )
-        try:
-            with urllib.request.urlopen(req, timeout=35) as response:
-                saved += int(json.loads(response.read().decode()).get("saved", 0))
-        except Exception as exc:
-            errors += 1
-            print(f"Metadata ingest failed: {type(exc).__name__}: {str(exc)[:120]}")
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=35) as response:
+                    saved += int(json.loads(response.read().decode()).get("saved", 0))
+                break
+            except urllib.error.HTTPError as exc:
+                detail = exc.read(300).decode("utf-8", errors="replace")
+                edge_block = exc.code == 403 and ("<html" in detail.lower() or "blocked" in detail.lower())
+                if edge_block and attempt < 3:
+                    delay = 2 ** (attempt + 1)
+                    print(f"Temporary hosting-edge 403; retrying batch in {delay}s ({attempt + 1}/3).")
+                    time.sleep(delay)
+                    continue
+                errors += 1
+                print(f"Metadata ingest failed: HTTP {exc.code}: {detail[:120]}")
+                break
+            except Exception as exc:
+                errors += 1
+                print(f"Metadata ingest failed: {type(exc).__name__}: {str(exc)[:120]}")
+                break
     print(f"GitHub activity indexing finished: {saved} metadata records; {len(repos)} repositories; {errors} errors.")
     return 1 if errors else 0
 
