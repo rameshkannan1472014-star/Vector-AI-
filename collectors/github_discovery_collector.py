@@ -82,6 +82,9 @@ def discover_repositories() -> list[tuple[str, str]]:
             print(f"Discovery failed for {category}: {type(exc).__name__}: {str(exc)[:120]}")
     return list(found.items())
 
+INGEST_FAILURES = 0
+
+
 def ingest(payload: dict) -> bool:
     req = urllib.request.Request(
         INGEST_URL,
@@ -132,9 +135,13 @@ def collect_repository(full_name: str, category: str) -> int:
         "permission_status": "approved",
         "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
     }
+    global INGEST_FAILURES
     saved = ingest(payload)
     if saved:
         print(f"  Saved {full_name} ({licence})")
+    else:
+        INGEST_FAILURES += 1
+        print(f"  Ingest failed for {full_name}")
     return int(saved)
 
 def main() -> int:
@@ -153,8 +160,8 @@ def main() -> int:
         except Exception as exc:
             errors += 1
             print(f"Repository failed {full_name}: {type(exc).__name__}: {str(exc)[:160]}")
-    print(f"GitHub discovery complete: {total} documents saved/updated; {errors} repository errors; {len(repos)} repositories discovered.")
-    return 1 if errors and total == 0 else 0
+    print(f"GitHub discovery complete: {total} documents saved/updated; {errors} repository errors; {INGEST_FAILURES} ingest failures; {len(repos)} repositories discovered.")
+    return 1 if errors or INGEST_FAILURES else 0
 
 if __name__ == "__main__":
     raise SystemExit(main())
