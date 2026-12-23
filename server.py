@@ -2316,6 +2316,12 @@ async def list_providers():
 
     providers = [
         {
+            "id": "groq",
+            "label": "Groq",
+            "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b"),
+            "configured": configured["groq_coding_fallback"]
+        },
+        {
             "id": "gemini",
             "label": "Gemini",
             "model": DEFAULT_MODEL,
