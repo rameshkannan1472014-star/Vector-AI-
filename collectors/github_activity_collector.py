@@ -169,7 +169,7 @@ def main() -> int:
             errors += 1
             print(f"Metadata ingest failed: {type(exc).__name__}: {str(exc)[:120]}")
     print(f"GitHub activity indexing finished: {saved} metadata records; {len(repos)} repositories; {errors} errors.")
-    return 1 if errors and saved == 0 else 0
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
