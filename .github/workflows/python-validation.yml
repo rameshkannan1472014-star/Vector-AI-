@@ -1,0 +1,29 @@
+name: Vector Python Validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, vector-intelligence-v1]
+
+permissions:
+  contents: read
+
+jobs:
+  python-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile application and collectors
+        run: python -m compileall -q server.py app.py coding_knowledge.py collectors/
+
+      - name: Check collector workflow configuration
+        run: python -c "from pathlib import Path; p=Path('.github/workflows/knowledge-collector.yml'); assert p.exists() and p.stat().st_size > 0; print('Knowledge collector workflow file exists')"
