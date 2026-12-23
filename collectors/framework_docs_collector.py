@@ -139,6 +139,9 @@ def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...])
                 saved += 1
                 print(f"  Saved: {path}")
             else:
+                ingest_failures += 1
+                print(f"  Ingest failed: {path}")
+            else:
                 failed += 1
                 print(f"  Ingest returned saved=false for {path}")
         except Exception as exc:
@@ -156,6 +159,7 @@ def main() -> int:
     total = 0
     skipped = 0
     errors = 0
+    ingest_failures = 0
     for repo, framework, language, keywords in FRAMEWORKS:
         try:
             count, was_skipped, file_failures = collect(repo, framework, language, keywords)
