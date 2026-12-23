@@ -96,7 +96,7 @@ def send_document(payload: dict) -> bool:
         print(f"  Ingest rejected HTTP {exc.code}: {exc.read(400).decode('utf-8', errors='replace')}")
         raise RuntimeError(f"ingest rejected with HTTP {exc.code}") from exc
 
-def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...]) -> tuple[int, bool]:
+def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...]) -> tuple[int, bool, int]:
     print(f"\n[{framework}] Checking official repository {repo}")
     meta = github_json(f"{API}/repos/{repo}")
     licence = (meta.get("license") or {}).get("spdx_id", "").strip()
@@ -138,6 +138,9 @@ def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...])
             if send_document(payload):
                 saved += 1
                 print(f"  Saved: {path}")
+            else:
+                failed += 1
+                print(f"  Ingest returned saved=false for {path}")
         except Exception as exc:
             failed += 1
             print(f"  File failed ({path}): {type(exc).__name__}: {str(exc)[:140]}")
