@@ -22,9 +22,14 @@ BLOCKED_NAMES = {".env", ".env.local", ".env.production", "secrets.json", "id_rs
 
 def parse_build_spec(raw: str) -> dict[str, Any]:
     text = (raw or "").strip()
-    if text.startswith(""):
-        text = re.sub(r"^\x60\x60\x60(?:json)?\\s*", "", text, flags=re.I)
-        text = re.sub(r"\\s*\x60\x60\x60$", "", text)
+    fence = chr(96) * 3
+    if text.startswith(fence):
+        lines = text.splitlines()
+        if lines and lines[0].startswith(fence):
+            lines = lines[1:]
+        if lines and lines[-1].strip() == fence:
+            lines = lines[:-1]
+        text = "\n".join(lines).strip()
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end <= start:
         raise ValueError("The coding model did not return a JSON build specification.")
