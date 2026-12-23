@@ -166,6 +166,12 @@ def main() -> int:
     for full_name, category in repos:
         try:
             total += collect_repository(full_name, category)
+        except ValueError as exc:
+            if "exceeded size limit" in str(exc).lower():
+                print(f"  Skipped {full_name}: GitHub metadata response exceeds the collector size limit.")
+                continue
+            errors += 1
+            print(f"Repository failed {full_name}: {type(exc).__name__}: {str(exc)[:160]}")
         except Exception as exc:
             errors += 1
             print(f"Repository failed {full_name}: {type(exc).__name__}: {str(exc)[:160]}")
