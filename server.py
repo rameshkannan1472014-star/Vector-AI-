@@ -2457,7 +2457,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 )
                 if _knowledge_context:
                     prompt += "\n\n" + _knowledge_context + (
-                        "\\n\\nUse these retrieved references when relevant. "
+                        "\n\nUse these retrieved references when relevant. "
                         "Explain when a reference does not directly answer the question. "
                         "Do not claim the database contains knowledge if no references were retrieved."
                     )
