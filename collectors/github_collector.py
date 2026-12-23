@@ -112,7 +112,7 @@ def ingest_document(payload: dict[str, Any]) -> bool:
     except urllib.error.HTTPError as exc:
         detail = exc.read(500).decode("utf-8", errors="replace")
         print(f"  Ingest rejected (HTTP {exc.code}): {detail}")
-        return False
+        raise RuntimeError(f"ingest rejected with HTTP {exc.code}") from exc
 
 
 def markdown_candidates(tree: list[dict[str, Any]]) -> list[str]:
@@ -175,6 +175,7 @@ def collect_repo(full_name: str) -> tuple[int, int]:
         print(f"  Documentation listing unavailable: {type(exc).__name__}")
 
     saved = 0
+    failed = 0
     for path, download_url in files[: MAX_DOCS_PER_REPO + 1]:
         try:
             raw = request_bytes(download_url, accept="text/plain", max_bytes=MAX_FILE_BYTES)
@@ -203,8 +204,9 @@ def collect_repo(full_name: str) -> tuple[int, int]:
                 saved += 1
                 print(f"  Saved: {path}")
         except Exception as exc:
+            failed += 1
             print(f"  File failed ({path}): {type(exc).__name__}: {str(exc)[:160]}")
-    return saved, 0
+    return saved, 0, failed
 
 
 def main() -> int:
@@ -220,17 +222,18 @@ def main() -> int:
     failures = 0
     for full_name in REPOSITORIES[:MAX_REPOS]:
         try:
-            saved, skipped = collect_repo(full_name)
+            saved, skipped, file_failures = collect_repo(full_name)
             total_saved += saved
             skipped_repos += skipped
+            failures += file_failures
         except Exception as exc:
             failures += 1
             print(f"Repository failed ({full_name}): {type(exc).__name__}: {str(exc)[:200]}")
     print(
         f"Finished: {total_saved} documents saved; "
-        f"{skipped_repos} repositories skipped by licence; {failures} repository errors."
+        f"{skipped_repos} repositories skipped by licence; {failures} file/repository errors."
     )
-    return 1 if failures and not total_saved else 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
