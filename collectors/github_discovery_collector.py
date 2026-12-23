@@ -93,12 +93,21 @@ def ingest(payload: dict) -> bool:
                  "User-Agent": "Vector-GitHub-Discovery-Collector/1.0"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=35) as response:
-            return bool(json.loads(response.read().decode("utf-8")).get("saved"))
-    except urllib.error.HTTPError as exc:
-        print(f"  Ingest HTTP {exc.code}: {exc.read(300).decode('utf-8', errors='replace')}")
-        return False
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=35) as response:
+                return bool(json.loads(response.read().decode("utf-8")).get("saved"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(300).decode("utf-8", errors="replace")
+            edge_block = exc.code == 403 and ("<html" in detail.lower() or "blocked" in detail.lower())
+            if edge_block and attempt < 3:
+                delay = 2 ** (attempt + 1)
+                print(f"  Temporary hosting-edge 403; retrying in {delay}s ({attempt + 1}/3).")
+                time.sleep(delay)
+                continue
+            print(f"  Ingest HTTP {exc.code}: {detail}")
+            return False
+    return False
 
 def collect_repository(full_name: str, category: str) -> int:
     meta = github_json(f"{API}/repos/{full_name}")
