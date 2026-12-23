@@ -5353,6 +5353,91 @@ except Exception:
 # 🚀 SERVER START
 # ============================================================
 
+
+# 🛠️ GITHUB-BACKED CODING BUILD AGENT
+# Generates project files, commits them to an isolated branch,
+# and opens a reviewable PR. It never runs generated code on Render.
+# ============================================================
+
+class AgentBuildRequest(BaseModel):
+    task: str = Field(..., min_length=8, max_length=12000)
+    repository: str = Field(..., min_length=3, max_length=200)
+    base_branch: Optional[str] = Field(default=None, max_length=120)
+    project_context: Optional[str] = Field(default="", max_length=12000)
+    provider: Optional[str] = "groq"
+
+
+@app.post("/api/agent/build")
+async def build_agent_project(request: AgentBuildRequest, http_request: Request):
+    started = time.perf_counter()
+    token = _gh_edit_token(http_request)
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail={"error": "github_sign_in_required", "message": "Sign in with GitHub before asking Vector to edit a repository."},
+        )
+
+    prompt = f"""
+You are Vector AI's coding implementation agent.
+
+TASK:
+{request.task}
+
+PROJECT CONTEXT:
+{request.project_context or "No additional project context provided."}
+
+Return ONLY one valid JSON object with this exact shape:
+{{
+  "title": "Short pull request title",
+  "summary": "What the implementation changes and why",
+  "tests_summary": "Tests to run or checks included; never claim tests already ran",
+  "files": [
+    {{"path": "relative/path.ext", "content": "complete file contents"}}
+  ]
+}}
+
+Implementation requirements:
+- Produce complete, working file contents, not snippets or placeholders.
+- Keep changes focused; preserve unrelated project behavior and UI.
+- Include or update relevant automated tests when practical.
+- Do not modify .github/workflows, credentials, environment files, or secret files.
+- Do not include API keys, tokens, passwords, or private user data.
+- Do not add shell scripts or commands intended to execute destructive actions.
+- Use only relative repository paths. Do not use ../ paths.
+- Return at most 12 files and keep each file under 100 KB.
+- If requirements are ambiguous or unsafe, return an empty files array and explain in summary.
+- Do not say tests were executed; GitHub Actions will run after the pull request is opened.
+"""
+    try:
+        answer = await ask_ai(prompt, max_tokens=8000, provider=request.provider)
+        from agent_build import parse_build_spec, publish_build_as_pull_request
+        spec = parse_build_spec(answer)
+        result = await asyncio.to_thread(
+            publish_build_as_pull_request,
+            request.repository,
+            request.base_branch or "",
+            spec,
+            token,
+        )
+        record_request(started, True)
+        return {
+            **result,
+            "agent": "github-pr-build-agent",
+            "task": request.task,
+            "review_required": True,
+        }
+    except ValueError as error:
+        record_request(started, False)
+        raise HTTPException(status_code=400, detail={"error": "invalid_build_spec", "message": str(error)})
+    except Exception as error:
+        record_request(started, False)
+        logger.exception("GitHub-backed agent build failed")
+        raise HTTPException(
+            status_code=502,
+            detail={"error": "agent_build_failed", "message": str(error)[:500]},
+        )
+
+
 if __name__ == "__main__":
 
     import uvicorn
