@@ -204,6 +204,9 @@ def collect_repo(full_name: str) -> tuple[int, int, int]:
                 saved += 1
                 print(f"  Saved: {path}")
             else:
+                ingest_failures += 1
+                print(f"  Ingest failed: {path}")
+            else:
                 failed += 1
                 print(f"  Ingest returned saved=false for {path}")
         except Exception as exc:
@@ -223,6 +226,7 @@ def main() -> int:
     total_saved = 0
     skipped_repos = 0
     failures = 0
+    ingest_failures = 0
     for full_name in REPOSITORIES[:MAX_REPOS]:
         try:
             saved, skipped, file_failures = collect_repo(full_name)
