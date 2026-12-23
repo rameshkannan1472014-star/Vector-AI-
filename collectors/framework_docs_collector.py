@@ -94,7 +94,7 @@ def send_document(payload: dict) -> bool:
             return bool(result.get("saved"))
     except urllib.error.HTTPError as exc:
         print(f"  Ingest rejected HTTP {exc.code}: {exc.read(400).decode('utf-8', errors='replace')}")
-        return False
+        raise RuntimeError(f"ingest rejected with HTTP {exc.code}") from exc
 
 def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...]) -> tuple[int, bool]:
     print(f"\n[{framework}] Checking official repository {repo}")
@@ -102,7 +102,7 @@ def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...])
     licence = (meta.get("license") or {}).get("spdx_id", "").strip()
     if licence not in ALLOWED_LICENSES:
         print(f"  Skipped: licence not approved ({licence or 'unknown'})")
-        return 0, True
+        return 0, True, 0
 
     branch = meta.get("default_branch") or "main"
     tree_url = f"{API}/repos/{repo}/git/trees/{urllib.parse.quote(branch, safe='')}?recursive=1"
@@ -113,6 +113,7 @@ def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...])
         return 0, False
 
     saved = 0
+    failed = 0
     for path in paths:
         encoded_path = urllib.parse.quote(path, safe="/")
         raw_url = f"https://raw.githubusercontent.com/{repo}/{urllib.parse.quote(branch, safe='')}/{encoded_path}"
@@ -138,8 +139,9 @@ def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...])
                 saved += 1
                 print(f"  Saved: {path}")
         except Exception as exc:
+            failed += 1
             print(f"  File failed ({path}): {type(exc).__name__}: {str(exc)[:140]}")
-    return saved, False
+    return saved, False, failed
 
 def main() -> int:
     if not COLLECTOR_KEY:
@@ -153,14 +155,15 @@ def main() -> int:
     errors = 0
     for repo, framework, language, keywords in FRAMEWORKS:
         try:
-            count, was_skipped = collect(repo, framework, language, keywords)
+            count, was_skipped, file_failures = collect(repo, framework, language, keywords)
             total += count
             skipped += int(was_skipped)
+            errors += file_failures
         except Exception as exc:
             errors += 1
             print(f"[{framework}] Repository error: {type(exc).__name__}: {str(exc)[:180]}")
     print(f"\nFramework collection complete: {total} documents saved/updated; {skipped} licence skips; {errors} repository errors.")
-    return 1 if errors and total == 0 else 0
+    return 1 if errors else 0
 
 if __name__ == "__main__":
     raise SystemExit(main())
