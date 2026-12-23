@@ -136,7 +136,7 @@ def markdown_candidates(tree: list[dict[str, Any]]) -> list[str]:
     return candidates[:MAX_DOCS_PER_REPO]
 
 
-def collect_repo(full_name: str) -> tuple[int, int]:
+def collect_repo(full_name: str) -> tuple[int, int, int]:
     print(f"Checking {full_name}")
     meta = github_json(f"{API_ROOT}/repos/{full_name}")
     license_info = meta.get("license") or {}
@@ -203,6 +203,9 @@ def collect_repo(full_name: str) -> tuple[int, int]:
             if ingest_document(payload):
                 saved += 1
                 print(f"  Saved: {path}")
+            else:
+                failed += 1
+                print(f"  Ingest returned saved=false for {path}")
         except Exception as exc:
             failed += 1
             print(f"  File failed ({path}): {type(exc).__name__}: {str(exc)[:160]}")
