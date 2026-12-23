@@ -143,7 +143,7 @@ def collect_repo(full_name: str) -> tuple[int, int]:
     spdx = (license_info.get("spdx_id") or "").strip()
     if spdx not in ALLOWED_LICENSES:
         print(f"  Skipped: licence not on allowlist ({spdx or 'unknown'})")
-        return 0, 1
+        return 0, 1, 0
 
     branch = meta.get("default_branch") or "main"
     language = meta.get("language") or ""
