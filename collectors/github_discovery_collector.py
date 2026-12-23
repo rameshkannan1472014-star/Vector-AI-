@@ -82,6 +82,9 @@ def discover_repositories() -> list[tuple[str, str]]:
             print(f"Discovery failed for {category}: {type(exc).__name__}: {str(exc)[:120]}")
     return list(found.items())
 
+INGEST_FAILURES = 0
+
+
 def ingest(payload: dict) -> bool:
     req = urllib.request.Request(
         INGEST_URL,
@@ -90,12 +93,21 @@ def ingest(payload: dict) -> bool:
                  "User-Agent": "Vector-GitHub-Discovery-Collector/1.0"},
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=35) as response:
-            return bool(json.loads(response.read().decode("utf-8")).get("saved"))
-    except urllib.error.HTTPError as exc:
-        print(f"  Ingest HTTP {exc.code}: {exc.read(300).decode('utf-8', errors='replace')}")
-        return False
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=35) as response:
+                return bool(json.loads(response.read().decode("utf-8")).get("saved"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(300).decode("utf-8", errors="replace")
+            edge_block = exc.code == 403 and ("<html" in detail.lower() or "blocked" in detail.lower())
+            if edge_block and attempt < 3:
+                delay = 2 ** (attempt + 1)
+                print(f"  Temporary hosting-edge 403; retrying in {delay}s ({attempt + 1}/3).")
+                time.sleep(delay)
+                continue
+            print(f"  Ingest HTTP {exc.code}: {detail}")
+            return False
+    return False
 
 def collect_repository(full_name: str, category: str) -> int:
     meta = github_json(f"{API}/repos/{full_name}")
@@ -132,9 +144,13 @@ def collect_repository(full_name: str, category: str) -> int:
         "permission_status": "approved",
         "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
     }
+    global INGEST_FAILURES
     saved = ingest(payload)
     if saved:
         print(f"  Saved {full_name} ({licence})")
+    else:
+        INGEST_FAILURES += 1
+        print(f"  Ingest failed for {full_name}")
     return int(saved)
 
 def main() -> int:
@@ -150,11 +166,17 @@ def main() -> int:
     for full_name, category in repos:
         try:
             total += collect_repository(full_name, category)
+        except ValueError as exc:
+            if "exceeded size limit" in str(exc).lower():
+                print(f"  Skipped {full_name}: GitHub metadata response exceeds the collector size limit.")
+                continue
+            errors += 1
+            print(f"Repository failed {full_name}: {type(exc).__name__}: {str(exc)[:160]}")
         except Exception as exc:
             errors += 1
             print(f"Repository failed {full_name}: {type(exc).__name__}: {str(exc)[:160]}")
-    print(f"GitHub discovery complete: {total} documents saved/updated; {errors} repository errors; {len(repos)} repositories discovered.")
-    return 1 if errors and total == 0 else 0
+    print(f"GitHub discovery complete: {total} documents saved/updated; {errors} repository errors; {INGEST_FAILURES} ingest failures; {len(repos)} repositories discovered.")
+    return 1 if errors or INGEST_FAILURES else 0
 
 if __name__ == "__main__":
     raise SystemExit(main())

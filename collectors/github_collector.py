@@ -105,14 +105,22 @@ def ingest_document(payload: dict[str, Any]) -> bool:
         },
         method="POST",
     )
-    try:
-        with urllib.request.urlopen(req, timeout=35) as response:
-            result = json.loads(response.read().decode("utf-8"))
-            return bool(result.get("saved"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read(500).decode("utf-8", errors="replace")
-        print(f"  Ingest rejected (HTTP {exc.code}): {detail}")
-        return False
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(req, timeout=35) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                return bool(result.get("saved"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(500).decode("utf-8", errors="replace")
+            edge_block = exc.code == 403 and ("<html" in detail.lower() or "blocked" in detail.lower())
+            if edge_block and attempt < 3:
+                delay = 2 ** (attempt + 1)
+                print(f"  Temporary hosting-edge 403; retrying in {delay}s ({attempt + 1}/3).")
+                time.sleep(delay)
+                continue
+            print(f"  Ingest rejected (HTTP {exc.code}): {detail}")
+            raise RuntimeError(f"ingest rejected with HTTP {exc.code}") from exc
+    raise RuntimeError("ingest retry loop ended unexpectedly")
 
 
 def markdown_candidates(tree: list[dict[str, Any]]) -> list[str]:
@@ -136,14 +144,14 @@ def markdown_candidates(tree: list[dict[str, Any]]) -> list[str]:
     return candidates[:MAX_DOCS_PER_REPO]
 
 
-def collect_repo(full_name: str) -> tuple[int, int]:
+def collect_repo(full_name: str) -> tuple[int, int, int]:
     print(f"Checking {full_name}")
     meta = github_json(f"{API_ROOT}/repos/{full_name}")
     license_info = meta.get("license") or {}
     spdx = (license_info.get("spdx_id") or "").strip()
     if spdx not in ALLOWED_LICENSES:
         print(f"  Skipped: licence not on allowlist ({spdx or 'unknown'})")
-        return 0, 1
+        return 0, 1, 0
 
     branch = meta.get("default_branch") or "main"
     language = meta.get("language") or ""
@@ -175,6 +183,7 @@ def collect_repo(full_name: str) -> tuple[int, int]:
         print(f"  Documentation listing unavailable: {type(exc).__name__}")
 
     saved = 0
+    failed = 0
     for path, download_url in files[: MAX_DOCS_PER_REPO + 1]:
         try:
             raw = request_bytes(download_url, accept="text/plain", max_bytes=MAX_FILE_BYTES)
@@ -202,9 +211,13 @@ def collect_repo(full_name: str) -> tuple[int, int]:
             if ingest_document(payload):
                 saved += 1
                 print(f"  Saved: {path}")
+            else:
+                failed += 1
+                print(f"  Ingest returned saved=false for {path}")
         except Exception as exc:
+            failed += 1
             print(f"  File failed ({path}): {type(exc).__name__}: {str(exc)[:160]}")
-    return saved, 0
+    return saved, 0, failed
 
 
 def main() -> int:
@@ -218,19 +231,21 @@ def main() -> int:
     total_saved = 0
     skipped_repos = 0
     failures = 0
+    ingest_failures = 0
     for full_name in REPOSITORIES[:MAX_REPOS]:
         try:
-            saved, skipped = collect_repo(full_name)
+            saved, skipped, file_failures = collect_repo(full_name)
             total_saved += saved
             skipped_repos += skipped
+            failures += file_failures
         except Exception as exc:
             failures += 1
             print(f"Repository failed ({full_name}): {type(exc).__name__}: {str(exc)[:200]}")
     print(
         f"Finished: {total_saved} documents saved; "
-        f"{skipped_repos} repositories skipped by licence; {failures} repository errors."
+        f"{skipped_repos} repositories skipped by licence; {failures} file/repository errors."
     )
-    return 1 if failures and not total_saved else 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
