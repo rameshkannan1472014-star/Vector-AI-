@@ -110,7 +110,7 @@ def collect(repo: str, framework: str, language: str, keywords: tuple[str, ...])
     paths = markdown_docs(tree, keywords)
     if not paths:
         print("  No eligible documentation Markdown files found.")
-        return 0, False
+        return 0, False, 0
 
     saved = 0
     failed = 0
