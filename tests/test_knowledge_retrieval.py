@@ -68,7 +68,10 @@ class KnowledgeRetrievalTests(unittest.TestCase):
         )
         self.assertIn("plainto_tsquery", select_sql)
         self.assertIn("%depends%", params)
+        self.assertEqual(params[0], "FastAPI Depends()")
         self.assertEqual(params[2], "fastapi")
+        # Catch SQL placeholder/parameter drift before it reaches PostgreSQL.
+        self.assertEqual(select_sql.count("%s"), len(params))
 
     def test_database_failure_is_non_fatal_for_chat(self):
         with patch.object(
