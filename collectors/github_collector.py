@@ -204,9 +204,6 @@ def collect_repo(full_name: str) -> tuple[int, int, int]:
                 saved += 1
                 print(f"  Saved: {path}")
             else:
-                ingest_failures += 1
-                print(f"  Ingest failed: {path}")
-            else:
                 failed += 1
                 print(f"  Ingest returned saved=false for {path}")
         except Exception as exc:
