@@ -2,9 +2,9 @@ name: Vector Python Validation
 
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main, vector-intelligence-v1]
+  push:
+    branches: [main, vector-intelligence-v1, vector-agent-build-v1]
 
 permissions:
   contents: read
@@ -26,9 +26,9 @@ jobs:
         run: python -m pip install --upgrade pip && python -m pip install fastapi "psycopg[binary]>=3.2,<4"
 
       - name: Compile application and collectors
-        run: python -m compileall -q server.py app.py coding_knowledge.py collectors/
+        run: python -m compileall -q server.py app.py coding_knowledge.py agent_build.py collectors/
 
-      - name: Run offline knowledge retrieval tests
+      - name: Run offline backend tests
         run: python -m unittest discover -s tests -v
 
       - name: Check collector workflow configuration
