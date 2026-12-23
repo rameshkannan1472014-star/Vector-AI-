@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
 MAX_FILES = 12
@@ -47,7 +48,7 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
         if not path or path.startswith("/") or any(p in ("", ".", "..") for p in path.split("/")):
             raise ValueError("A generated file has an unsafe repository path.")
         lower = path.lower()
-        if lower in BLOCKED_NAMES or any(part in BLOCKED_PARTS for part in lower.split("/")):
+        if lower in BLOCKED_NAMES or lower.split("/")[-1].startswith(".env") or lower.startswith(".github/workflows/") or any(part in BLOCKED_PARTS for part in lower.split("/")):
             raise ValueError("The build attempted to modify a protected path.")
         if not re.fullmatch(r"[A-Za-z0-9._/@+-]+", path):
             raise ValueError("A generated file path contains unsupported characters.")
@@ -114,7 +115,7 @@ def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[
     base_sha = (ref.get("object") or {}).get("sha")
     if not base_sha:
         raise RuntimeError("GitHub did not return the base branch commit.")
-    branch = "vector-agent/build-" + str(int(time.time())) + "-" + str(base_sha)[:7]
+    branch = "vector-agent/build-" + str(int(time.time())) + "-" + uuid.uuid4().hex[:6]
     _github_call(token, "POST", "/repos/" + repository + "/git/refs", {
         "ref": "refs/heads/" + branch, "sha": base_sha
     })
