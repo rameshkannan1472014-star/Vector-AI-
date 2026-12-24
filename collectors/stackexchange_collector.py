@@ -155,8 +155,13 @@ def make_document(item: dict[str, Any], kind: str) -> dict[str, Any] | None:
         return None
 
     tags = item.get("tags") or question.get("tags") or []
+    question_reference = (
+        f"Related question: {item.get('question_link')}\n"
+        if kind == "answer" and item.get("question_link") else ""
+    )
     content = (
-        f"{attribution(item.get('owner'), source_url, license_name)}\n\n"
+        f"{attribution(item.get('owner'), source_url, license_name)}\n"
+        f"{question_reference}\n"
         f"Question context: {question_title if kind == 'answer' else title}\n\n"
         f"{body}"
     )
