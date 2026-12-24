@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context
+from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -22,6 +22,28 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_requires_selected_repository_context(self):
         self.assertEqual(extract_repository_from_context("No repository selected"), "")
+
+
+    def test_extracts_explicit_repository_from_prompt(self):
+        self.assertEqual(
+            extract_repository_from_prompt("Build a dashboard in rameshkannan1472014-star/Vector-AI- and open a PR"),
+            "rameshkannan1472014-star/Vector-AI-",
+        )
+
+    def test_extracts_repository_from_github_url(self):
+        self.assertEqual(
+            extract_repository_from_prompt("Work in https://github.com/octocat/hello-world.git"),
+            "octocat/hello-world",
+        )
+
+    def test_does_not_guess_when_multiple_repositories_are_mentioned(self):
+        self.assertEqual(
+            extract_repository_from_prompt("Compare octocat/one with octocat/two and build a site"),
+            "",
+        )
+
+    def test_returns_empty_when_no_repository_is_named(self):
+        self.assertEqual(extract_repository_from_prompt("Build a calculator and open a PR"), "")
 
     def test_parses_plain_json(self):
         result = parse_build_spec(json.dumps({
