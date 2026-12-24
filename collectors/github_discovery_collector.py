@@ -176,7 +176,12 @@ def main() -> int:
             errors += 1
             print(f"Repository failed {full_name}: {type(exc).__name__}: {str(exc)[:160]}")
     print(f"GitHub discovery complete: {total} documents saved/updated; {errors} repository errors; {INGEST_FAILURES} ingest failures; {len(repos)} repositories discovered.")
-    return 1 if errors or INGEST_FAILURES else 0
+    if INGEST_FAILURES:
+        print("WARNING: Some README uploads were rejected by the ingest service; continuing to later collectors.")
+    # A transient ingest rejection must not prevent Stack Exchange and activity
+    # indexing from running. Configuration errors remain fatal above; repository
+    # discovery/read errors still fail this collector for visibility.
+    return 1 if errors else 0
 
 if __name__ == "__main__":
     raise SystemExit(main())
