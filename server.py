@@ -2576,31 +2576,61 @@ If the user asks for a diagram, provide a simple diagram when useful.
             else:
                 answer = "Your YouTube account may be linked, but Vector couldn't retrieve its channel details from Bundle right now. The connection can be recognized without channel data; the API lookup may be blocked or analytics permissions may be unavailable. Please try again later or contact Bundle support if this continues."
 
-        # Explicit build-and-PR requests go through the dedicated Groq coding agent.
-        # The selected repository is supplied by the existing GitHub drawer context.
+        # Build-and-PR requests use the exact repository named in the prompt.
+        # A repository is selected per task; Vector does not require a saved default.
         from agent_build import (
             is_chat_build_request,
-            extract_repository_from_context,
+            extract_repository_from_prompt,
+            read_repository_context,
             parse_build_spec,
             publish_build_as_pull_request,
         )
         if answer is None and is_chat_build_request(request.prompt) and not request.images:
-            selected_repo = extract_repository_from_context(request.workspace_context or "")
+            github_token = _current_request_token.get() or ""
+            if not github_token:
+                raise RuntimeError("GitHub sign-in has expired. Sign in with GitHub and try again.")
+            selected_repo = extract_repository_from_prompt(request.prompt)
             if not selected_repo:
-                answer = "Choose and save a GitHub repository in Vector's GitHub panel, then send this build request again."
+                repo_data = await asyncio.to_thread(
+                    _vector_github_api,
+                    "GET",
+                    "/user/repos?per_page=100&sort=updated&visibility=all",
+                    github_token,
+                )
+                repo_lines = [
+                    "- " + str(item.get("full_name") or item.get("name") or "Unnamed")
+                    + (" (private)" if item.get("private") else " (public)")
+                    for item in repo_data[:30]
+                    if item.get("full_name")
+                ]
+                answer = (
+                    "Which GitHub repository should I work in? Reply with its exact owner/repository name. "
+                    "You do not need to save a default repository.\\n\\n"
+                    + ("Your available repositories:\\n" + "\\n".join(repo_lines) if repo_lines else
+                       "I couldn't retrieve your repositories. Please check your GitHub connection.")
+                )
                 provider = "groq"
             else:
-                github_token = _current_request_token.get() or ""
-                if not github_token:
-                    raise RuntimeError("GitHub sign-in has expired. Sign in with GitHub again.")
+                repository_context = await asyncio.to_thread(
+                    read_repository_context, github_token, selected_repo
+                )
+                context_files = repository_context.get("files") or []
+                source_context = "\\n\\n".join(
+                    "EXISTING FILE: " + item["path"] + "\\n" + item["content"]
+                    for item in context_files
+                )
                 build_prompt = (
                     "You are Vector AI's coding implementation agent. Return ONLY one valid JSON object "
                     'with this shape: {"title":"...","summary":"...","tests_summary":"...","files":[{"path":"relative/path","content":"complete file contents"}]}. '
-                    "Create complete working files for the user's task. Keep changes focused and preserve unrelated behavior. "
+                    "The repository below is the verified existing project. Read its structure and conventions before editing. "
+                    "Generate only the files needed for this task; preserve existing behavior and UI. "
                     "Include automated tests when practical. Never claim tests have already run. Do not modify .github/workflows, "
                     "credentials, environment files, or secrets. Do not include tokens or passwords. Use safe relative paths only. "
-                    "Return at most 12 files, each under 100 KB.\n\nUSER TASK:\n"
-                    + request.prompt[:24000]
+                    "Return at most 12 files, each under 100 KB.\\n\\n"
+                    "REPOSITORY: " + selected_repo + "\\nDEFAULT BRANCH: "
+                    + str(repository_context.get("default_branch") or "unknown")
+                    + "\\nEXISTING SOURCE SNAPSHOT:\\n" + (source_context or "No readable source files were returned.")
+                    + "\\n\\nUSER TASK:\\n" + request.prompt[:24000]
                 )
                 raw_spec = await asyncio.to_thread(
                     generate_groq_coding_response, build_prompt, 8000
@@ -2609,15 +2639,16 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 build_result = await asyncio.to_thread(
                     publish_build_as_pull_request,
                     selected_repo,
-                    "",
+                    repository_context.get("default_branch") or "",
                     build_spec,
                     github_token,
                 )
                 answer = (
-                    "Groq generated a GitHub pull request for " + selected_repo + ".\n"
-                    + "Branch: " + str(build_result.get("branch") or "") + "\n"
-                    + "Pull request: " + str(build_result.get("pull_request_url") or "") + "\n"
-                    + "Files proposed: " + str(build_result.get("files_changed") or 0) + "\n"
+                    "Groq generated a GitHub pull request for " + selected_repo + ".\\n"
+                    + "Branch: " + str(build_result.get("branch") or "") + "\\n"
+                    + "Pull request: " + str(build_result.get("pull_request_url") or "") + "\\n"
+                    + "Files proposed: " + str(build_result.get("files_changed") or 0) + "\\n"
+                    + "Existing source files read: " + str(len(context_files)) + "\\n"
                     + "Tests executed by Vector: no. Review the pull request and its GitHub Actions checks before merging."
                 )
                 provider = "groq"
