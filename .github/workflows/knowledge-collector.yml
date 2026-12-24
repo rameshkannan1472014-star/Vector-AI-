@@ -57,6 +57,17 @@ jobs:
           MAX_DISCOVERED_PER_TOPIC: "3"
         run: python collectors/github_discovery_collector.py
 
+      - name: Collect attributed Stack Exchange coding Q&A
+        env:
+          STACKEXCHANGE_KEY: ${{ secrets.STACKEXCHANGE_KEY }}
+          STACKEXCHANGE_SITE: stackoverflow
+          STACKEXCHANGE_MAX_QUESTIONS: "20"
+          STACKEXCHANGE_MAX_ANSWERS: "3"
+          STACKEXCHANGE_TAGS: python;fastapi;django;flask;reactjs;node.js;postgresql;api
+          VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
+          VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
+        run: python collectors/stackexchange_collector.py
+
       - name: Index GitHub issue, pull request and discussion metadata
         env:
           GITHUB_TOKEN: ${{ github.token }}
