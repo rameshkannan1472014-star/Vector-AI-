@@ -56,8 +56,7 @@ class TextExtractor(HTMLParser):
         if tag in self.BLOCK_TAGS:
             self.parts.append("\n")
         if tag == "code":
-            self.parts.append("
-")
+            self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if tag in self.BLOCK_TAGS or tag == "code":
