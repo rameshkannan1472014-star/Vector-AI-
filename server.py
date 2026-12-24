@@ -2605,8 +2605,8 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 ]
                 answer = (
                     "Which GitHub repository should I work in? Reply with its exact owner/repository name. "
-                    "You do not need to save a default repository.\\n\\n"
-                    + ("Your available repositories:\\n" + "\\n".join(repo_lines) if repo_lines else
+                    "You do not need to save a default repository.\n\n"
+                    + ("Your available repositories:\n" + "\n".join(repo_lines) if repo_lines else
                        "I couldn't retrieve your repositories. Please check your GitHub connection.")
                 )
                 provider = "groq"
@@ -2615,8 +2615,8 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     read_repository_context, github_token, selected_repo
                 )
                 context_files = repository_context.get("files") or []
-                source_context = "\\n\\n".join(
-                    "EXISTING FILE: " + item["path"] + "\\n" + item["content"]
+                source_context = "\n\n".join(
+                    "EXISTING FILE: " + item["path"] + "\n" + item["content"]
                     for item in context_files
                 )
                 build_prompt = (
@@ -2626,11 +2626,11 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     "Generate only the files needed for this task; preserve existing behavior and UI. "
                     "Include automated tests when practical. Never claim tests have already run. Do not modify .github/workflows, "
                     "credentials, environment files, or secrets. Do not include tokens or passwords. Use safe relative paths only. "
-                    "Return at most 12 files, each under 100 KB.\\n\\n"
-                    "REPOSITORY: " + selected_repo + "\\nDEFAULT BRANCH: "
+                    "Return at most 12 files, each under 100 KB.\n\n"
+                    "REPOSITORY: " + selected_repo + "\nDEFAULT BRANCH: "
                     + str(repository_context.get("default_branch") or "unknown")
-                    + "\\nEXISTING SOURCE SNAPSHOT:\\n" + (source_context or "No readable source files were returned.")
-                    + "\\n\\nUSER TASK:\\n" + request.prompt[:24000]
+                    + "\nEXISTING SOURCE SNAPSHOT:\n" + (source_context or "No readable source files were returned.")
+                    + "\n\nUSER TASK:\n" + request.prompt[:24000]
                 )
                 raw_spec = await asyncio.to_thread(
                     generate_groq_coding_response, build_prompt, 8000
@@ -2644,11 +2644,11 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     github_token,
                 )
                 answer = (
-                    "Groq generated a GitHub pull request for " + selected_repo + ".\\n"
-                    + "Branch: " + str(build_result.get("branch") or "") + "\\n"
-                    + "Pull request: " + str(build_result.get("pull_request_url") or "") + "\\n"
-                    + "Files proposed: " + str(build_result.get("files_changed") or 0) + "\\n"
-                    + "Existing source files read: " + str(len(context_files)) + "\\n"
+                    "Groq generated a GitHub pull request for " + selected_repo + ".\n"
+                    + "Branch: " + str(build_result.get("branch") or "") + "\n"
+                    + "Pull request: " + str(build_result.get("pull_request_url") or "") + "\n"
+                    + "Files proposed: " + str(build_result.get("files_changed") or 0) + "\n"
+                    + "Existing source files read: " + str(len(context_files)) + "\n"
                     + "Tests executed by Vector: no. Review the pull request and its GitHub Actions checks before merging."
                 )
                 provider = "groq"
