@@ -1582,12 +1582,37 @@ def is_coding_request(prompt: str) -> bool:
     return bool(CODING_REQUEST_PATTERN.search(prompt or ""))
 
 
+# Groq shut down the legacy Llama IDs for developer/free usage in August 2026.
+# Map old Render environment overrides to supported GPT-OSS replacements so an
+# outdated GROQ_MODEL secret cannot break every coding/GitHub request.
+_GROQ_RETIRED_MODEL_REPLACEMENTS = {
+    "llama-3.1-8b-instant": "openai/gpt-oss-20b",
+    "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
+}
 GROQ_FALLBACK_MODELS = [
-    "llama-3.3-70b-versatile",
-    "llama-3.1-8b-instant",
+    "openai/gpt-oss-20b",
 ]
 LAST_GROQ_MODEL = {"name": ""}
 _GROQ_MODEL_GONE_MARKERS = ("decommission", "model_not_found", "does not exist", "not found", "no longer supported")
+
+
+def get_groq_model_candidates() -> list[str]:
+    """Return the configured Groq model plus supported fallback IDs.
+
+    Old Render environment values are normalized because Groq retired the
+    corresponding Llama models for free/developer usage on 2026-08-16.
+    """
+    configured = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    primary = _GROQ_RETIRED_MODEL_REPLACEMENTS.get(configured.lower(), configured)
+    if configured.lower() in _GROQ_RETIRED_MODEL_REPLACEMENTS:
+        logger.warning(
+            "GROQ_MODEL=%s is retired; using %s instead.",
+            configured,
+            primary,
+        )
+    if not primary:
+        primary = "openai/gpt-oss-120b"
+    return [primary] + [model for model in GROQ_FALLBACK_MODELS if model != primary]
 
 
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
@@ -1601,8 +1626,7 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         timeout=45,
         max_retries=0,
     )
-    primary = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
-    candidates = [primary] + [m for m in GROQ_FALLBACK_MODELS if m != primary]
+    candidates = get_groq_model_candidates()
     response = None
     last_error = None
     for model in candidates:
@@ -1742,7 +1766,7 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
         timeout=60,
         max_retries=0,
     )
-    model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+    model = get_groq_model_candidates()[0]
     tools = [
         {"type":"function","function":{"name":"github_list_repositories","description":"List the signed-in user's GitHub repositories. Call this when asked to list or choose a repository.","parameters":{"type":"object","properties":{"visibility":{"type":"string","enum":["all","public","private"]}}}}},
         {"type":"function","function":{"name":"github_write_file","description":"Actually create or upload/replace a text file in the user's GitHub repository. You MUST call this to perform an upload, never just provide code in chat. Resolve a short repo name using the list tool first.","parameters":{"type":"object","properties":{"repo":{"type":"string","description":"Repository name or owner/name"},"path":{"type":"string","description":"Destination path including filename"},"content":{"type":"string","description":"Complete file content"},"message":{"type":"string","description":"Commit message"}},"required":["repo","path","content"]}}},
