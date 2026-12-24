@@ -40,7 +40,7 @@ def extract_repository_from_prompt(prompt: str) -> str:
     """Return only an explicitly named owner/repository or GitHub repository URL."""
     text = prompt or ""
     url_match = re.search(
-        r"https?://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:\\.git)?(?:[/?#\\s]|$)",
+        r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:\.git)?(?:[/?#\s]|$)",
         text,
         re.I,
     )
