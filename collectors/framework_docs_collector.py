@@ -165,7 +165,6 @@ def main() -> int:
     total = 0
     skipped = 0
     errors = 0
-    ingest_failures = 0
     for repo, framework, language, keywords in FRAMEWORKS:
         try:
             count, was_skipped, file_failures = collect(repo, framework, language, keywords)
@@ -175,8 +174,12 @@ def main() -> int:
         except Exception as exc:
             errors += 1
             print(f"[{framework}] Repository error: {type(exc).__name__}: {str(exc)[:180]}")
-    print(f"\nFramework collection complete: {total} documents saved/updated; {skipped} licence skips; {errors} repository errors.")
-    return 1 if errors else 0
+    print(f"\nFramework collection complete: {total} documents saved/updated; {skipped} licence skips; {errors} file/repository errors.")
+    if errors:
+        print("WARNING: Some framework sources could not be collected this run; continuing so later knowledge collectors can run.")
+    # Per-source failures are non-fatal. Missing credentials and invalid
+    # configuration are checked above and remain fatal.
+    return 0
 
 if __name__ == "__main__":
     raise SystemExit(main())
