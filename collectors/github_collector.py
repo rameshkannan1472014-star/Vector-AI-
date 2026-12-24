@@ -29,6 +29,15 @@ MAX_REPOS = int(os.getenv("MAX_REPOS_PER_RUN", "12"))
 MAX_DOCS_PER_REPO = int(os.getenv("MAX_DOCS_PER_REPO", "4"))
 MAX_FILE_BYTES = 40_000
 MAX_TEXT_CHARS = 24_000
+RETRYABLE_HTTP_STATUS = {408, 425, 429, 500, 502, 503, 504}
+
+
+def retry_delay(exc: urllib.error.HTTPError, attempt: int) -> int:
+    """Return a bounded delay for transient HTTP failures."""
+    retry_after = exc.headers.get("Retry-After") if exc.headers else None
+    if retry_after and retry_after.isdigit():
+        return min(max(int(retry_after), 1), 30)
+    return min(2 ** (attempt + 1), 20)
 
 # Conservative redistribution allowlist. Unknown, absent, and other licences
 # are skipped rather than guessed. Repositories retain attribution via URL.
@@ -68,10 +77,10 @@ def request_bytes(url: str, accept: str = "application/vnd.github+json", max_byt
             with urllib.request.urlopen(req, timeout=25) as response:
                 return response.read(max_bytes + 1)
         except urllib.error.HTTPError as exc:
-            if exc.code in (403, 429) and attempt < 2:
-                retry_after = exc.headers.get("Retry-After")
-                delay = int(retry_after) if retry_after and retry_after.isdigit() else (2 ** (attempt + 1))
-                time.sleep(min(delay, 30))
+            if (exc.code in RETRYABLE_HTTP_STATUS or exc.code == 403) and attempt < 2:
+                delay = retry_delay(exc, attempt)
+                print(f"  GitHub HTTP {exc.code}; retrying in {delay}s ({attempt + 1}/2).")
+                time.sleep(delay)
                 continue
             raise
         except (TimeoutError, urllib.error.URLError):
@@ -113,13 +122,20 @@ def ingest_document(payload: dict[str, Any]) -> bool:
         except urllib.error.HTTPError as exc:
             detail = exc.read(500).decode("utf-8", errors="replace")
             edge_block = exc.code == 403 and ("<html" in detail.lower() or "blocked" in detail.lower())
-            if edge_block and attempt < 3:
-                delay = 2 ** (attempt + 1)
-                print(f"  Temporary hosting-edge 403; retrying in {delay}s ({attempt + 1}/3).")
+            if (exc.code in RETRYABLE_HTTP_STATUS or edge_block) and attempt < 3:
+                delay = retry_delay(exc, attempt)
+                print(f"  Temporary ingest HTTP {exc.code}; retrying in {delay}s ({attempt + 1}/3).")
                 time.sleep(delay)
                 continue
             print(f"  Ingest rejected (HTTP {exc.code}): {detail}")
             raise RuntimeError(f"ingest rejected with HTTP {exc.code}") from exc
+        except (TimeoutError, urllib.error.URLError) as exc:
+            if attempt < 3:
+                delay = min(2 ** (attempt + 1), 20)
+                print(f"  Temporary ingest network error; retrying in {delay}s ({attempt + 1}/3).")
+                time.sleep(delay)
+                continue
+            raise RuntimeError(f"ingest network failure: {type(exc).__name__}") from exc
     raise RuntimeError("ingest retry loop ended unexpectedly")
 
 
@@ -245,8 +261,7 @@ def main() -> int:
         f"Finished: {total_saved} documents saved; "
         f"{skipped_repos} repositories skipped by licence; {failures} file/repository errors."
     )
-    return 1 if failures else 0
-
+    # Individual source/file failures are non-fatal: allow later collectors\n    # (including Stack Exchange) to run. The summary above preserves visibility.\n    return 0\n
 
 if __name__ == "__main__":
     sys.exit(main())
