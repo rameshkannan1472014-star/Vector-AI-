@@ -35,6 +35,94 @@ def extract_repository_from_context(context: str) -> str:
     return match.group(1) if match else ""
 
 
+
+def extract_repository_from_prompt(prompt: str) -> str:
+    """Return only an explicitly named owner/repository or GitHub repository URL."""
+    text = prompt or ""
+    url_match = re.search(
+        r"https?://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:\\.git)?(?:[/?#\\s]|$)",
+        text,
+        re.I,
+    )
+    if url_match:
+        candidate = url_match.group(1)
+    else:
+        matches = re.findall(
+            r"(?<![A-Za-z0-9_.-])([A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99})(?![A-Za-z0-9_.-])",
+            text,
+        )
+        # A single explicit owner/repo is required; never guess between several.
+        if len(set(matches)) != 1:
+            return ""
+        candidate = matches[0]
+    if candidate.lower() in {"http/github", "www/github"}:
+        return ""
+    return candidate
+
+
+def read_repository_context(token: str, repository: str, max_files: int = 8, max_chars: int = 36000) -> dict[str, Any]:
+    """Read a small, safe source snapshot from the named repository for coding context."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
+        raise ValueError("Repository must use owner/name format.")
+    info = _github_call(token, "GET", "/repos/" + repository)
+    branch = info.get("default_branch") or "main"
+    tree = _github_call(
+        token, "GET",
+        "/repos/" + repository + "/git/trees/" + urllib.parse.quote(branch, safe="") + "?recursive=1",
+    )
+    entries = tree.get("tree") or []
+    preferred = (
+        "README.md", "pyproject.toml", "requirements.txt", "package.json",
+        "index.html", "server.py", "app.py", "main.py", "src/",
+        "frontend/", "backend/", "tests/",
+    )
+    candidates = []
+    for entry in entries:
+        path = str(entry.get("path") or "")
+        if entry.get("type") != "blob" or not path:
+            continue
+        lower = path.lower()
+        if any(part in {".git", "node_modules", "vendor", "dist", "build", "__pycache__"} for part in lower.split("/")):
+            continue
+        if lower.startswith((".github/", "uploads/", "data/")) or lower.endswith((
+            ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip",
+            ".mp4", ".mp3", ".woff", ".woff2", ".ttf", ".lock",
+        )):
+            continue
+        if lower.split("/")[-1].startswith(".env") or any(word in lower for word in ("secret", "credential", "private_key")):
+            continue
+        size = int(entry.get("size") or 0)
+        if size <= 0 or size > 18000:
+            continue
+        score = next((len(preferred) - i for i, marker in enumerate(preferred) if lower == marker or lower.startswith(marker)), 0)
+        candidates.append((score, path, size))
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    documents = []
+    used = 0
+    for _, path, size in candidates:
+        if len(documents) >= max_files or used >= max_chars:
+            break
+        try:
+            item = _github_call(
+                token, "GET",
+                "/repos/" + repository + "/contents/" + urllib.parse.quote(path, safe="/")
+                + "?ref=" + urllib.parse.quote(branch, safe=""),
+            )
+            encoded = item.get("content") or ""
+            if item.get("encoding") != "base64":
+                continue
+            content = base64.b64decode(encoded).decode("utf-8", errors="replace")
+            remaining = max_chars - used
+            content = content[:remaining]
+            if not content.strip():
+                continue
+            documents.append({"path": path, "content": content})
+            used += len(content)
+        except Exception:
+            continue
+    return {"default_branch": branch, "files": documents}
+
+
 def parse_build_spec(raw: str) -> dict[str, Any]:
     text = (raw or "").strip()
     fence = chr(96) * 3
