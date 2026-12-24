@@ -2,10 +2,27 @@
 import json
 import unittest
 
-from agent_build import parse_build_spec
+from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context
 
 
 class AgentBuildSpecTests(unittest.TestCase):
+    def test_detects_build_request_with_pull_request_delivery(self):
+        prompt = "Build a calculator web app. Create a new GitHub branch and submit a pull request."
+        self.assertTrue(is_chat_build_request(prompt))
+
+    def test_does_not_route_regular_chat_to_build_agent(self):
+        self.assertFalse(is_chat_build_request("Explain how a calculator works."))
+
+    def test_extracts_selected_repository_from_context(self):
+        context = "Project: Demo\nCURRENT_REPO: rameshkannan1472014-star/Vector-AI- - use this repo"
+        self.assertEqual(
+            extract_repository_from_context(context),
+            "rameshkannan1472014-star/Vector-AI-",
+        )
+
+    def test_requires_selected_repository_context(self):
+        self.assertEqual(extract_repository_from_context("No repository selected"), "")
+
     def test_parses_plain_json(self):
         result = parse_build_spec(json.dumps({
             "title": "Add calculator",

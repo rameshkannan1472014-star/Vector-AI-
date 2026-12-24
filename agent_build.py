@@ -20,6 +20,21 @@ BLOCKED_PARTS = {".git", ".github/workflows", "__pycache__", "node_modules"}
 BLOCKED_NAMES = {".env", ".env.local", ".env.production", "secrets.json", "id_rsa"}
 
 
+def is_chat_build_request(prompt: str) -> bool:
+    """Identify a software build request that explicitly asks for a branch or PR."""
+    text = prompt or ""
+    has_action = bool(re.search(r"\b(build|create|generate|implement|make)\b", text, re.I))
+    has_target = bool(re.search(r"\b(app|application|website|web\s+app|project|calculator|game|software|tool)\b", text, re.I))
+    has_delivery = bool(re.search(r"\b(pull\s+request|pull-request|\bpr\b|new\s+branch|create\s+(?:a\s+)?branch)\b", text, re.I))
+    return has_action and has_target and has_delivery
+
+
+def extract_repository_from_context(context: str) -> str:
+    """Read the explicitly selected owner/repository from Vector's workspace context."""
+    match = re.search(r"CURRENT_REPO\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", context or "", re.I)
+    return match.group(1) if match else ""
+
+
 def parse_build_spec(raw: str) -> dict[str, Any]:
     text = (raw or "").strip()
     fence = chr(96) * 3

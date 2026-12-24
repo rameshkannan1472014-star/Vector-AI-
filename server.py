@@ -280,7 +280,8 @@ GEMINI_FALLBACK_MODELS = [
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "20"))
 # Speed: Groq answers in a few seconds, so it is tried first for normal chat when
 # GROQ_API_KEY is set. Set PRIMARY_CHAT_PROVIDER=gemini to go back to Gemini-first.
-PRIMARY_CHAT_PROVIDER = os.getenv("PRIMARY_CHAT_PROVIDER", "groq").strip().lower()
+# Groq is the fixed primary provider for all text, coding, and GitHub-assisted builds.
+PRIMARY_CHAT_PROVIDER = "groq"
 
 
 # ============================================================
@@ -1760,7 +1761,8 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
         wants_action = bool(re.search(r"\b(upload|push|commit|save|add|create|write|update)\b", prompt, re.I))
         response = client.chat.completions.create(
             model=model, messages=messages, tools=tools,
-            tool_choice="required" if (first_step and wants_action) else "auto",
+            # Never force a tool call: Groq may legitimately answer without one.
+            tool_choice="auto",
             temperature=0.1, **extra
         )
         message = response.choices[0].message
@@ -2573,6 +2575,52 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 answer = "I couldn't find a YouTube account linked to this Vector user's Bundle team. Please connect YouTube from Growth Agency, then ask again."
             else:
                 answer = "Your YouTube account may be linked, but Vector couldn't retrieve its channel details from Bundle right now. The connection can be recognized without channel data; the API lookup may be blocked or analytics permissions may be unavailable. Please try again later or contact Bundle support if this continues."
+
+        # Explicit build-and-PR requests go through the dedicated Groq coding agent.
+        # The selected repository is supplied by the existing GitHub drawer context.
+        from agent_build import (
+            is_chat_build_request,
+            extract_repository_from_context,
+            parse_build_spec,
+            publish_build_as_pull_request,
+        )
+        if answer is None and is_chat_build_request(request.prompt) and not request.images:
+            selected_repo = extract_repository_from_context(request.workspace_context or "")
+            if not selected_repo:
+                answer = "Choose and save a GitHub repository in Vector's GitHub panel, then send this build request again."
+                provider = "groq"
+            else:
+                github_token = _current_request_token.get() or ""
+                if not github_token:
+                    raise RuntimeError("GitHub sign-in has expired. Sign in with GitHub again.")
+                build_prompt = (
+                    "You are Vector AI's coding implementation agent. Return ONLY one valid JSON object "
+                    'with this shape: {"title":"...","summary":"...","tests_summary":"...","files":[{"path":"relative/path","content":"complete file contents"}]}. '
+                    "Create complete working files for the user's task. Keep changes focused and preserve unrelated behavior. "
+                    "Include automated tests when practical. Never claim tests have already run. Do not modify .github/workflows, "
+                    "credentials, environment files, or secrets. Do not include tokens or passwords. Use safe relative paths only. "
+                    "Return at most 12 files, each under 100 KB.\n\nUSER TASK:\n"
+                    + request.prompt[:24000]
+                )
+                raw_spec = await asyncio.to_thread(
+                    generate_groq_coding_response, build_prompt, 8000
+                )
+                build_spec = parse_build_spec(raw_spec)
+                build_result = await asyncio.to_thread(
+                    publish_build_as_pull_request,
+                    selected_repo,
+                    "",
+                    build_spec,
+                    github_token,
+                )
+                answer = (
+                    "Groq generated a GitHub pull request for " + selected_repo + ".\n"
+                    + "Branch: " + str(build_result.get("branch") or "") + "\n"
+                    + "Pull request: " + str(build_result.get("pull_request_url") or "") + "\n"
+                    + "Files proposed: " + str(build_result.get("files_changed") or 0) + "\n"
+                    + "Tests executed by Vector: no. Review the pull request and its GitHub Actions checks before merging."
+                )
+                provider = "groq"
 
         # Fetch repository metadata directly from GitHub, then use Groq to
         # formulate the answer. This avoids a slow Gemini function-call roundtrip
