@@ -1629,7 +1629,7 @@ def _compact_groq_prompt(prompt: str, max_chars: int = GROQ_PROMPT_CHAR_LIMIT) -
         return value
 
     match = re.search(
-        r"User message:\s*\\n\\s*(.*?)\\n\\s*Answer as Engineer AI\\.",
+        r"User message:\s*\n\s*(.*?)\n\s*Answer as Engineer AI\.",
         value,
         re.DOTALL,
     )
@@ -1639,20 +1639,20 @@ def _compact_groq_prompt(prompt: str, max_chars: int = GROQ_PROMPT_CHAR_LIMIT) -
         if len(user_message) > user_limit:
             head = int(user_limit * 0.78)
             tail = user_limit - head
-            user_message = user_message[:head] + "\\n\\n[Middle of long user message omitted to fit the model budget.]\\n\\n" + user_message[-tail:]
+            user_message = user_message[:head] + "\n\n[Middle of long user message omitted to fit the model budget.]\n\n" + user_message[-tail:]
         # Keep only a short tail of server context (recent conversation and
         # retrieved references); the actual current request always comes first.
         context_tail = value[match.end():][-1400:]
         return (
-            "User message:\\n\\n" + user_message
-            + "\\n\\nAnswer as Engineer AI.\\n\\n"
-            + "Additional context (trimmed to fit Groq's request budget):\\n"
+            "User message:\n\n" + user_message
+            + "\n\nAnswer as Engineer AI.\n\n"
+            + "Additional context (trimmed to fit Groq's request budget):\n"
             + context_tail
         )[:max_chars]
 
     # Fallback for specialist endpoints whose prompt has no chat wrapper.
     head = int(max_chars * 0.72)
-    return value[:head] + "\\n\\n[Context shortened to fit Groq's request budget.]\\n\\n" + value[-(max_chars-head-70):]
+    return value[:head] + "\n\n[Context shortened to fit Groq's request budget.]\n\n" + value[-(max_chars-head-70):]
 
 
 def _groq_completion_budget(prompt: str, requested: int, system_text: str = SYSTEM_INSTRUCTION) -> int:
@@ -2514,7 +2514,7 @@ async def chat(request: ChatRequest, http_request: Request):
             role = item.get("role", "")
             content = item.get("content", "")
             if role in ("user", "assistant") and content:
-                history_lines.append(f"{role.title()}: {content[:HISTORY_CHARS]}")
+                history_lines.append(f"{role.title()}: {content[:min(HISTORY_CHARS, 500)]}")
         history_context = "\n".join(history_lines)[-3000:]
 
         memory_context = "\n".join(
