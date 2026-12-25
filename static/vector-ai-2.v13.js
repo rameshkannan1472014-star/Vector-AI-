@@ -612,7 +612,7 @@ function renderVideoRecommendations(container, videos){
     card.target = '_blank';
     card.rel = 'noopener noreferrer';
     const imageUrl = String(video.thumbnail_url || '');
-    if (/^https:\\/\\//i.test(imageUrl)) {
+    if (imageUrl.startsWith('https://')) {
       const image = document.createElement('img');
       image.src = imageUrl;
       image.alt = '';
