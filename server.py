@@ -2500,11 +2500,14 @@ If the user asks for a diagram, provide a simple diagram when useful.
         # to both the model and the chat UI. Results stay transient and attributed.
         _recommended_videos = []
         _learning_intent = bool(re.search(
-            r"\\b(teach me|teach|learn|explain|tutorial|how do i|how to|guide me|"
-            r"show me how|understand|study|course|lesson)\\b",
+            r"\b(teach me|teach|learn|explain|tutorial|how do i|how to|guide me|"
+            r"show me how|understand|study|course|lesson)\b",
             request.prompt or "", re.IGNORECASE,
         ))
-        if _learning_intent and not request.images and not _yt_publish_intent:
+        if _learning_intent and not request.images and not re.search(
+            r"\b(upload|publish|post)\b.{0,80}\byoutube\b|\byoutube\b.{0,80}\b(upload|publish|post)\b",
+            request.prompt or "", re.IGNORECASE | re.DOTALL
+        ):
             try:
                 from youtube_discovery import search_videos
                 _video_payload = await asyncio.to_thread(
@@ -2513,8 +2516,8 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 _recommended_videos = (_video_payload.get("results") or [])[:3]
                 if _recommended_videos:
                     prompt += (
-                        "\\n\\nRELEVANT YOUTUBE LEARNING VIDEOS (verified API search results; "
-                        "recommend only these exact results and do not invent details):\\n"
+                        "\n\nRELEVANT YOUTUBE LEARNING VIDEOS (verified API search results; "
+                        "recommend only these exact results and do not invent details):\n"
                         + json.dumps(_recommended_videos, ensure_ascii=False)[:7000]
                     )
             except Exception as _video_error:
