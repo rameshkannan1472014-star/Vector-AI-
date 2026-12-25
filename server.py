@@ -2684,7 +2684,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     knowledge_context = await asyncio.to_thread(
                         retrieve_knowledge_context, request.prompt, limit=8, max_chars=12000
                     )
-                    knowledge_reference_count = len(re.findall(r"(?m)^\\[[^\\]]+\\]\\s+", knowledge_context or ""))
+                    knowledge_reference_count = len(re.findall(r"(?m)^\[[^\]]+\]\s+", knowledge_context or ""))
                 except Exception as knowledge_error:
                     logger.warning("Chat build knowledge retrieval unavailable: %s", knowledge_error)
 
