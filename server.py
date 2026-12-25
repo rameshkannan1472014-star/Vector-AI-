@@ -2045,7 +2045,54 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
             except Exception as tool_error:
                 result = {"status":"error","message":str(tool_error)[:500]}
             messages.append({"role":"tool","tool_call_id":call.id,"content":json.dumps(result,ensure_ascii=False)})
-    raise RuntimeError("Groq GitHub tool loop exceeded its 6-step limit.")
+    # Six tool rounds are enough for the action phase. Finish with a text-only
+    # response so successful operations are not discarded by a loop-limit error.
+    try:
+        final_extra = {"max_completion_tokens": min(max_tokens, 384)} if "gpt-oss" in model else {"max_tokens": min(max_tokens, 384)}
+        final_response = client.chat.completions.create(
+            model=model,
+            messages=messages + [{
+                "role": "system",
+                "content": "Do not call tools. Summarize the GitHub operations already completed using their tool results. Clearly state any failed or incomplete operation. Never claim success without a successful tool result."
+            }],
+            tools=[],
+            temperature=0.1,
+            **final_extra,
+        )
+        final_text = (final_response.choices[0].message.content or "").strip()
+        if final_text:
+            return final_text
+    except Exception:
+        logger.exception("Groq final text-only summary failed after GitHub tool rounds.")
+    tool_results = []
+    for entry in messages:
+        if entry.get("role") == "tool":
+            try:
+                payload = json.loads(entry.get("content") or "{}")
+            except (TypeError, ValueError):
+                continue
+            tool_results.append(payload)
+    successes = [item for item in tool_results if item.get("status") == "success"]
+    failures = [item for item in tool_results if item.get("status") == "error"]
+    if successes:
+        last = successes[-1]
+        details = []
+        if last.get("repository") or last.get("repo"):
+            details.append("Repository: " + str(last.get("repository") or last.get("repo")))
+        if last.get("path"):
+            details.append("Path: " + str(last["path"]))
+        if last.get("url") or last.get("html_url"):
+            details.append("Link: " + str(last.get("url") or last.get("html_url")))
+        if last.get("repositories") is not None:
+            details.append("Repositories returned: " + str(len(last.get("repositories") or [])))
+        if last.get("files") is not None:
+            details.append("Files returned: " + str(len(last.get("files") or [])))
+        suffix = (" " + " | ".join(details)) if details else ""
+        warning = " Some requested steps may remain incomplete." if failures else ""
+        return "GitHub tool limit reached, but Vector completed " + str(len(successes)) + " operation(s)." + suffix + warning
+    if failures:
+        return "Vector reached its GitHub tool limit and the GitHub operation failed: " + str(failures[-1].get("message") or "Unknown GitHub error")
+    return "Vector reached its GitHub tool limit before receiving a completed GitHub result. Please narrow the request to one repository action."
 
 async def ask_ai(
     prompt: str,
