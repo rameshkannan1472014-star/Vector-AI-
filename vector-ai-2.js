@@ -1100,14 +1100,20 @@ function appendYouTubeSuggestionCards(bodyEl, payload){
   heading.textContent = 'Videos Vector found for ' + String(payload.query || 'this topic');
   wrap.appendChild(heading);
   results.slice(0, 8).forEach(video => {
-    if (!video || !/^https:\\/\\/www\\.youtube\\.com\\/watch\\?v=[A-Za-z0-9_-]+$/.test(String(video.url || ''))) return;
+    let videoUrl;
+    try { videoUrl = new URL(String(video && video.url || '')); } catch (_) { return; }
+    if (videoUrl.protocol !== 'https:' || videoUrl.hostname !== 'www.youtube.com' ||
+        videoUrl.pathname !== '/watch' || !videoUrl.searchParams.get('v')) return;
     const card = document.createElement('a');
     card.className = 'yt-suggestion-card';
-    card.href = video.url;
+    card.href = videoUrl.href;
     card.target = '_blank';
     card.rel = 'noopener noreferrer';
     const img = document.createElement('img');
-    if (video.thumbnail_url && /^https:\\/\\/i.test(video.thumbnail_url)) img.src = video.thumbnail_url;
+    try {
+      const thumb = new URL(String(video.thumbnail_url || ''));
+      if (thumb.protocol === 'https:' && (thumb.hostname === 'i.ytimg.com' || thumb.hostname.endsWith('.ytimg.com'))) img.src = thumb.href;
+    } catch (_) {}
     img.alt = '';
     img.loading = 'lazy';
     const details = document.createElement('span');
