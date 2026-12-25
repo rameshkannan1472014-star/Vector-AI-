@@ -2976,25 +2976,37 @@ If the user asks for a diagram, provide a simple diagram when useful.
             github_token = _current_request_token.get() or ""
             if not github_token:
                 raise RuntimeError("GitHub is not connected. Sign in with GitHub and try again.")
-            repo_data = await asyncio.to_thread(
-                _vector_github_api,
-                "GET",
-                "/user/repos?per_page=100&sort=updated&visibility=all",
-                github_token,
-            )
-            repo_lines = [
-                f"- {item.get('full_name', item.get('name', 'Unnamed'))} "
-                f"({'private' if item.get('private') else 'public'}): {item.get('html_url', '')}"
-                for item in repo_data
-            ]
-            groq_prompt = (
-                prompt
-                + "\n\nVERIFIED GITHUB REPOSITORY DATA (from the connected user's GitHub account):\n"
-                + ("\n".join(repo_lines) if repo_lines else "No repositories were returned.")
-                + "\nUse only this data. Clearly list the repository names and links; do not invent repositories."
-            )
-            answer = await asyncio.to_thread(generate_groq_coding_response, groq_prompt, 1600)
-            provider = "groq"
+            repo_data = []
+            for page in range(1, 11):
+                page_data = await asyncio.to_thread(
+                    _vector_github_api,
+                    "GET",
+                    "/user/repos?per_page=100&page=" + str(page) + "&sort=updated&visibility=all",
+                    github_token,
+                )
+                if not isinstance(page_data, list):
+                    raise RuntimeError("GitHub returned an unexpected repository-list response.")
+                repo_data.extend(page_data)
+                if len(page_data) < 100:
+                    break
+
+            # This is a deterministic account-data answer. Do not send it back
+            # through Groq: Groq can emit a tool call on a text-only request,
+            # which causes HTTP 400 ("tool choice is none, but model called a tool").
+            count_label = "At least " if len(repo_data) == 1000 else ""
+            answer = count_label + str(len(repo_data)) + " repositories found in your connected GitHub account."
+            if repo_data:
+                repo_lines = [
+                    f"- {item.get('full_name', item.get('name', 'Unnamed'))} "
+                    f"({'private' if item.get('private') else 'public'}): {item.get('html_url', '')}"
+                    for item in repo_data[:30]
+                ]
+                answer += "\n\n" + "Repositories" + (" (first 30)" if len(repo_data) > 30 else "") + ":\n" + "\n".join(repo_lines)
+                if len(repo_data) > 30:
+                    answer += "\n\nShowing the first 30 repositories."
+            else:
+                answer += "\n\nNo repositories were returned."
+            provider = "github"
 
         if answer is None:
             # If the user asked to create a GitHub repository, handle it directly
