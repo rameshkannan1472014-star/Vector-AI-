@@ -1096,6 +1096,28 @@ function appendYouTubeSuggestionCards(bodyEl, payload){
 /* ------------------------------------------------------------------ */
 let ideWorkspace = null;
 let ideSelectedIndex = 0;
+let ideCurrentPath = null;
+let ideChangedPaths = new Set();
+let ideGeneratedMeta = null;
+
+function ideCaptureCurrentFile(){
+  const editor = $('ideCodeEditor');
+  if (!editor || !ideWorkspace || !ideCurrentPath) return;
+  const current = (ideWorkspace.files || []).find(file => file.path === ideCurrentPath);
+  if (current) current.content = editor.value;
+}
+function renderIDEGeneratedPanel(){
+  const panel = $('ideGeneratedPanel');
+  if (!panel || !ideGeneratedMeta) return;
+  const errors = (ideGeneratedMeta.diagnostics || []).filter(item => item.level === 'error').length;
+  panel.innerHTML =
+    '<div class="ide-section-title">AI-generated changes</div>' +
+    '<div class="ide-summary"><b>' + escapeHtml(ideGeneratedMeta.title || 'Proposed code') + '</b><div class="ide-muted">' + escapeHtml(ideGeneratedMeta.summary || '') + '</div><div class="ide-muted">Files: ' + Array.from(ideChangedPaths).map(escapeHtml).join(' · ') + '</div></div>' +
+    (errors ? '<div class="ide-diagnostic error">Static checks found ' + errors + ' issue(s). Review before upload.</div>' : '<div class="ide-diagnostic">Basic static checks passed. Full project tests have not been run.</div>') +
+    '<div class="ide-muted">' + escapeHtml(ideGeneratedMeta.tests_summary || 'Review automated checks after upload.') + '</div>' +
+    '<button class="btn block" onclick="idePublishGeneratedChanges()">Upload reviewed code as pull request</button>';
+}
+
 
 function openIDE(){
   closeAcctMenu();
@@ -1147,6 +1169,7 @@ function renderIDEReport(){
     '<div class="ide-summary"><b>'+escapeHtml(ideWorkspace.repository)+'</b><div class="ide-chips">'+langHtml+'</div><div class="ide-muted">'+escapeHtml((ideWorkspace.frameworks||[]).join(' · ') || 'Framework not identified')+'</div></div>' +
     '<div class="ide-section-title">Project files</div><div class="ide-file-list">'+files.map((f,i)=>'<button class="ide-file '+(i===ideSelectedIndex?'active':'')+'" onclick="selectIDEFile('+i+')">'+escapeHtml(f.path)+'<small>'+escapeHtml(f.language)+'</small></button>').join('')+'</div>' +
     '<div id="ideEditorWrap"></div>' +
+    '<div id="ideGeneratedPanel"></div>' +
     '<div class="ide-section-title">Inspection results</div>'+diagnosticHtml+
     '<div class="ide-safety-note">'+escapeHtml(ideWorkspace.execution_safety || '')+'</div>' +
     '<div class="ide-section-title">Ask Vector to edit</div><textarea id="ideCommand" class="ide-command" placeholder="Example: Fix the mobile navigation without changing the desktop design."></textarea>' +
@@ -1156,8 +1179,10 @@ function renderIDEReport(){
 
 function selectIDEFile(index){
   if (!ideWorkspace || !ideWorkspace.files || !ideWorkspace.files[index]) return;
+  ideCaptureCurrentFile();
   ideSelectedIndex = index;
   const file = ideWorkspace.files[index];
+  ideCurrentPath = file.path;
   const wrap = $('ideEditorWrap');
   if (!wrap) return;
   wrap.innerHTML = '<div class="ide-editor-head"><span>'+escapeHtml(file.path)+'</span><span>'+escapeHtml(file.language)+'</span></div><textarea id="ideCodeEditor" class="ide-code-editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><div class="ide-editor-actions"><button class="btn ghost" onclick="ideSaveCurrentFile()">Save file as pull request</button></div>' +
@@ -1191,17 +1216,51 @@ async function ideSaveCurrentFile(){
 
 async function ideAskVector(){
   if (!ideWorkspace) return;
-  const task = String(($('ideCommand')&&$('ideCommand').value)||'').trim();
-  if (task.length < 8){ toast('Describe the change you want Vector to make'); return; }
-  const status = $('ideStatus');
-  status.textContent = 'Vector is preparing a proposed change…';
-  const context = (ideWorkspace.files||[]).map(f=>'FILE: '+f.path+'\n'+f.content).join('\n\n').slice(0,12000);
+  const task=String(($('ideCommand')&&$('ideCommand').value)||'').trim();
+  if(task.length<8){toast('Describe the change you want Vector to make');return;}
+  ideCaptureCurrentFile();
+  const selected=ideWorkspace.files[ideSelectedIndex]||{};
+  const status=$('ideStatus');
+  status.textContent='Vector is writing code in the IDE…';
   try{
-    const res = await credFetch('/api/agent/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository:ideWorkspace.repository,base_branch:ideWorkspace.base_branch,task:task,project_context:context,provider:'groq'})});
-    const data = await res.json().catch(()=>null);
-    if(!res.ok || !data || data.status!=='pull_request_created') throw new Error((data&&data.detail&&data.detail.message)||'Vector could not prepare the change.');
-    status.innerHTML = 'Proposed change ready: <a href="'+escapeAttr(data.pull_request_url)+'" target="_blank" rel="noopener noreferrer">Review pull request #'+data.pull_request_number+'</a>. No changes have been merged.';
-  }catch(error){status.textContent=error.message||'Vector could not prepare the change.';}
+    const context=(ideWorkspace.files||[]).map(f=>'FILE: '+f.path+'\\n'+f.content).join('\\n\\n').slice(0,24000);
+    const res=await credFetch('/api/ide/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository:ideWorkspace.repository,task:task,selected_path:selected.path||'',current_file_content:selected.content||'',project_context:context})});
+    const data=await res.json().catch(()=>null);
+    if(!res.ok||!data||data.status!=='generated')throw new Error((data&&data.detail&&data.detail.message)||'Vector could not generate code.');
+    if(!Array.isArray(data.files)||!data.files.length)throw new Error(data.summary||'Vector did not return code changes.');
+    ideChangedPaths=new Set(data.files.map(file=>file.path));
+    for(const changed of data.files){
+      const existing=ideWorkspace.files.find(file=>file.path===changed.path);
+      if(existing)existing.content=changed.content;
+      else{
+        const ext=(changed.path.split('.').pop()||'').toLowerCase();
+        const map={py:'Python',js:'JavaScript',jsx:'JavaScript',ts:'TypeScript',tsx:'TypeScript',html:'HTML',htm:'HTML',css:'CSS',json:'JSON',java:'Java',c:'C',cpp:'C++',go:'Go',rs:'Rust',php:'PHP'};
+        ideWorkspace.files.push({path:changed.path,content:changed.content,language:map[ext]||'Other'});
+      }
+    }
+    ideGeneratedMeta=data;
+    renderIDEReport();
+    const first=ideWorkspace.files.findIndex(file=>ideChangedPaths.has(file.path));
+    if(first>=0)selectIDEFile(first);
+    renderIDEGeneratedPanel();
+    status.textContent='Code generated in the editor · review it, then upload when ready.';
+    toast('Vector wrote code into the IDE');
+  }catch(error){status.textContent=error.message||'Vector could not generate code.';}
+}
+async function idePublishGeneratedChanges(){
+  if(!ideWorkspace||!ideChangedPaths.size)return;
+  ideCaptureCurrentFile();
+  const files=(ideWorkspace.files||[]).filter(file=>ideChangedPaths.has(file.path)).map(file=>({path:file.path,content:file.content}));
+  if(!files.length){toast('No generated changes to upload');return;}
+  if(!confirm('Upload '+files.length+' reviewed file(s) as a GitHub pull request?'))return;
+  const status=$('ideStatus');status.textContent='Uploading reviewed code to GitHub…';
+  try{
+    const res=await credFetch('/api/ide/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository:ideWorkspace.repository,base_branch:ideWorkspace.base_branch,title:ideGeneratedMeta.title||'Vector IDE generated changes',summary:ideGeneratedMeta.summary||'',tests_summary:ideGeneratedMeta.tests_summary||'',files:files})});
+    const data=await res.json().catch(()=>null);
+    if(!res.ok||!data||data.status!=='pull_request_created')throw new Error((data&&data.detail&&data.detail.message)||'Could not upload changes.');
+    status.innerHTML='Code uploaded · <a href="'+escapeAttr(data.pull_request_url)+'" target="_blank" rel="noopener noreferrer">Review pull request #'+data.pull_request_number+'</a>. GitHub Actions checks must finish before merging.';
+    toast('Pull request created');
+  }catch(error){status.textContent=error.message||'Upload failed';}
 }
 
 
