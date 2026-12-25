@@ -1067,6 +1067,7 @@ async function send(){
     turns.push({ role: 'assistant', content: String(answer) });
     bodyEl.innerHTML = plainRender(answer) + answerMetaHtml(answerInfo);
     attachFileCards(bodyEl, answer);
+    if (answerInfo && answerInfo.video_suggestions) appendYouTubeSuggestionCards(bodyEl, answerInfo.video_suggestions);
   } else {
     bodyEl.innerHTML = plainRender(answer);
   }
@@ -1084,6 +1085,156 @@ async function send(){
   scrollBottom();
   input.focus();
 }
+
+
+/* ------------------------------------------------------------------ */
+/* YouTube video suggestions in chat                                   */
+/* ------------------------------------------------------------------ */
+function appendYouTubeSuggestionCards(bodyEl, payload){
+  const results = payload && Array.isArray(payload.results) ? payload.results : [];
+  if (!results.length) return;
+  const wrap = document.createElement('section');
+  wrap.className = 'yt-suggestion-list';
+  const heading = document.createElement('div');
+  heading.className = 'yt-suggestion-heading';
+  heading.textContent = 'Videos Vector found for ' + String(payload.query || 'this topic');
+  wrap.appendChild(heading);
+  results.slice(0, 8).forEach(video => {
+    if (!video || !/^https:\\/\\/www\\.youtube\\.com\\/watch\\?v=[A-Za-z0-9_-]+$/.test(String(video.url || ''))) return;
+    const card = document.createElement('a');
+    card.className = 'yt-suggestion-card';
+    card.href = video.url;
+    card.target = '_blank';
+    card.rel = 'noopener noreferrer';
+    const img = document.createElement('img');
+    if (video.thumbnail_url && /^https:\\/\\/i.test(video.thumbnail_url)) img.src = video.thumbnail_url;
+    img.alt = '';
+    img.loading = 'lazy';
+    const details = document.createElement('span');
+    details.className = 'yt-suggestion-details';
+    const title = document.createElement('strong');
+    title.textContent = video.title || 'YouTube video';
+    const channel = document.createElement('small');
+    channel.textContent = (video.channel_title || 'YouTube creator') + (video.published_at ? ' · ' + String(video.published_at).slice(0,10) : '');
+    details.append(title, channel);
+    card.append(img, details);
+    wrap.appendChild(card);
+  });
+  if (wrap.children.length > 1) bodyEl.appendChild(wrap);
+}
+
+/* ------------------------------------------------------------------ */
+/* Multi-language IDE workspace                                        */
+/* ------------------------------------------------------------------ */
+let ideWorkspace = null;
+let ideSelectedIndex = 0;
+
+function openIDE(){
+  closeAcctMenu();
+  $('drawerTitle').textContent = 'Vector IDE';
+  $('drawerBody').innerHTML =
+    '<div class="ide-shell">' +
+      '<p class="ide-intro">Inspect a GitHub project, browse its source in multiple languages, preview safe static HTML, and propose edits.</p>' +
+      '<label class="ide-label">Repository (owner/name)</label>' +
+      '<input id="ideRepo" class="ide-input" value="' + escapeAttr((ghStore && ghStore.repo) || '') + '" placeholder="owner/repository">' +
+      '<button class="btn block" onclick="inspectIDERepo()">Inspect project</button>' +
+      '<div id="ideStatus" class="ide-status">Connect GitHub and choose a repository to begin.</div>' +
+      '<div id="ideReport"></div>' +
+    '</div>';
+  openDrawer();
+}
+
+async function inspectIDERepo(){
+  const repo = String(($('ideRepo') && $('ideRepo').value) || '').trim();
+  if (!/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(repo)){ toast('Enter a repository as owner/name'); return; }
+  if (!(me && authProviders.github)){ openGate(); toast('Sign in with GitHub first'); return; }
+  const status = $('ideStatus');
+  const report = $('ideReport');
+  status.textContent = 'Inspecting repository source…';
+  report.innerHTML = '';
+  try {
+    const res = await credFetch('/api/ide/inspect', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({repository:repo})
+    });
+    const data = await res.json().catch(()=>null);
+    if (!res.ok || !data || data.status !== 'success') throw new Error((data && data.detail && data.detail.message) || 'Could not inspect repository.');
+    ideWorkspace = data;
+    ideSelectedIndex = 0;
+    renderIDEReport();
+    status.textContent = 'Inspection complete · ' + data.file_count_inspected + ' source files';
+  } catch(error){ status.textContent = error.message || 'Inspection failed'; }
+}
+
+function renderIDEReport(){
+  const report = $('ideReport');
+  if (!report || !ideWorkspace) return;
+  const langs = Object.entries(ideWorkspace.languages || {}).sort((a,b)=>b[1]-a[1]);
+  const diagnostics = ideWorkspace.diagnostics || [];
+  const files = ideWorkspace.files || [];
+  const langHtml = langs.map(x=>'<span class="ide-chip">'+escapeHtml(x[0])+' · '+x[1]+'</span>').join('');
+  const diagnosticHtml = diagnostics.length ? diagnostics.map(x=>'<div class="ide-diagnostic '+(x.level==='error'?'error':'warning')+'"><b>'+escapeHtml(x.level.toUpperCase())+'</b> '+escapeHtml(x.file)+': '+escapeHtml(x.message)+'</div>').join('') : '<div class="ide-diagnostic">No Python syntax or package metadata errors found in the inspected snapshot. Other language runtimes were not executed.</div>';
+  report.innerHTML =
+    '<div class="ide-summary"><b>'+escapeHtml(ideWorkspace.repository)+'</b><div class="ide-chips">'+langHtml+'</div><div class="ide-muted">'+escapeHtml((ideWorkspace.frameworks||[]).join(' · ') || 'Framework not identified')+'</div></div>' +
+    '<div class="ide-section-title">Project files</div><div class="ide-file-list">'+files.map((f,i)=>'<button class="ide-file '+(i===ideSelectedIndex?'active':'')+'" onclick="selectIDEFile('+i+')">'+escapeHtml(f.path)+'<small>'+escapeHtml(f.language)+'</small></button>').join('')+'</div>' +
+    '<div id="ideEditorWrap"></div>' +
+    '<div class="ide-section-title">Inspection results</div>'+diagnosticHtml+
+    '<div class="ide-safety-note">'+escapeHtml(ideWorkspace.execution_safety || '')+'</div>' +
+    '<div class="ide-section-title">Ask Vector to edit</div><textarea id="ideCommand" class="ide-command" placeholder="Example: Fix the mobile navigation without changing the desktop design."></textarea>' +
+    '<button class="btn block" onclick="ideAskVector()">Ask Vector to make this change</button>';
+  selectIDEFile(ideSelectedIndex);
+}
+
+function selectIDEFile(index){
+  if (!ideWorkspace || !ideWorkspace.files || !ideWorkspace.files[index]) return;
+  ideSelectedIndex = index;
+  const file = ideWorkspace.files[index];
+  const wrap = $('ideEditorWrap');
+  if (!wrap) return;
+  wrap.innerHTML = '<div class="ide-editor-head"><span>'+escapeHtml(file.path)+'</span><span>'+escapeHtml(file.language)+'</span></div><textarea id="ideCodeEditor" class="ide-code-editor" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea><div class="ide-editor-actions"><button class="btn ghost" onclick="ideSaveCurrentFile()">Save file as pull request</button></div>' +
+    (file.path === ideWorkspace.preview_path ? '<div class="ide-section-title">Live HTML preview (sandboxed)</div><iframe id="idePreview" class="ide-preview" sandbox="allow-scripts" title="Sandboxed HTML preview"></iframe>' : '');
+  $('ideCodeEditor').value = file.content || '';
+  const preview = $('idePreview');
+  if (preview){
+    const csp = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data: blob:; style-src \'unsafe-inline\'; script-src \'unsafe-inline\'; font-src data:;">';
+    let source = String(file.content || '');
+    source = source.includes('</head>') ? source.replace('</head>', csp + '</head>') : csp + source;
+    preview.srcdoc = source;
+  }
+  document.querySelectorAll('.ide-file').forEach((el,i)=>el.classList.toggle('active',i===index));
+}
+
+async function ideSaveCurrentFile(){
+  if (!ideWorkspace) return;
+  const file = ideWorkspace.files[ideSelectedIndex];
+  const content = $('ideCodeEditor') ? $('ideCodeEditor').value : '';
+  if (!content.trim()){ toast('The file cannot be empty'); return; }
+  if (!confirm('Create a GitHub pull request containing this file change?')) return;
+  const status = $('ideStatus');
+  status.textContent = 'Creating a reviewable pull request…';
+  try{
+    const res = await credFetch('/api/ide/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository:ideWorkspace.repository,path:file.path,content,base_branch:ideWorkspace.base_branch})});
+    const data = await res.json().catch(()=>null);
+    if(!res.ok || !data || data.status!=='pull_request_created') throw new Error((data&&data.detail&&data.detail.message)||'Could not create pull request.');
+    status.innerHTML = 'Pull request ready: <a href="'+escapeAttr(data.pull_request_url)+'" target="_blank" rel="noopener noreferrer">#'+data.pull_request_number+'</a> · review before merging';
+  }catch(error){status.textContent=error.message||'Save failed';}
+}
+
+async function ideAskVector(){
+  if (!ideWorkspace) return;
+  const task = String(($('ideCommand')&&$('ideCommand').value)||'').trim();
+  if (task.length < 8){ toast('Describe the change you want Vector to make'); return; }
+  const status = $('ideStatus');
+  status.textContent = 'Vector is preparing a proposed change…';
+  const context = (ideWorkspace.files||[]).map(f=>'FILE: '+f.path+'\\n'+f.content).join('\\n\\n').slice(0,12000);
+  try{
+    const res = await credFetch('/api/agent/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository:ideWorkspace.repository,base_branch:ideWorkspace.base_branch,task:task,project_context:context,provider:'groq'})});
+    const data = await res.json().catch(()=>null);
+    if(!res.ok || !data || data.status!=='pull_request_created') throw new Error((data&&data.detail&&data.detail.message)||'Vector could not prepare the change.');
+    status.innerHTML = 'Proposed change ready: <a href="'+escapeAttr(data.pull_request_url)+'" target="_blank" rel="noopener noreferrer">Review pull request #'+data.pull_request_number+'</a>. No changes have been merged.';
+  }catch(error){status.textContent=error.message||'Vector could not prepare the change.';}
+}
+
 
 /* ----------------------------- work log ----------------------------- */
 let wlTimer = null;
