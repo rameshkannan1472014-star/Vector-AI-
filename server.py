@@ -2384,6 +2384,23 @@ async def list_providers():
 # 🤖 AI CHAT
 # ============================================================
 
+
+def _youtube_suggestion_query(prompt: str) -> str:
+    text = str(prompt or "")
+    patterns = [
+        r"(?:suggest|recommend|find|show|search)(?:\s+me)?(?:\s+(?:some|a few|good|best))?\s+(?:youtube\s+)?videos?\s+(?:about|on|for|to learn|that explain)\s+(.+?)(?:[?.!]|$)",
+        r"(?:youtube\s+)?videos?\s+(?:to learn|for learning)\s+(.+?)(?:[?.!]|$)",
+        r"(?:learn|learning)\s+(.+?)\s+(?:through|using)\s+(?:youtube\s+)?videos?(?:[?.!]|$)",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, re.IGNORECASE | re.DOTALL)
+        if match:
+            topic = re.sub(r"\s+", " ", match.group(1)).strip(" \t\n:,-")
+            topic = re.sub(r"^(?:this|the topic of)\s+", "", topic, flags=re.IGNORECASE)
+            return topic[:160] if len(topic) >= 2 else ""
+    return ""
+
+
 @app.post("/api/chat")
 async def chat(request: ChatRequest, http_request: Request):
 
@@ -2761,13 +2778,23 @@ If the user asks for a diagram, provide a simple diagram when useful.
             and not (ENABLE_LIVE_SEARCH and looks_like_live_search(request.prompt))
         ) else "gemini"
 
+        _video_suggestions = None
+        _video_query = _youtube_suggestion_query(request.prompt)
+        if _video_query and not request.images and not _yt_publish_intent:
+            try:
+                from youtube_discovery import search_videos
+                _video_suggestions = await asyncio.to_thread(search_videos, _video_query, 6, "IN")
+            except Exception as _video_error:
+                logger.warning("YouTube chat suggestions unavailable: %s", str(_video_error)[:240])
+
         return {
             "status": "success",
             "response": answer,
             "output": answer,
             "message": answer,
             "provider": answered_by,
-            "model": (LAST_GROQ_MODEL["name"] or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")) if answered_by == "groq" else DEFAULT_MODEL
+            "model": (LAST_GROQ_MODEL["name"] or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")) if answered_by == "groq" else DEFAULT_MODEL,
+            "video_suggestions": _video_suggestions
         }
 
     except Exception as error:
@@ -5455,6 +5482,80 @@ except Exception:
 # ============================================================
 # 🚀 SERVER START
 # ============================================================
+
+
+
+# ============================================================
+# 🧰 MULTI-LANGUAGE VECTOR IDE — SAFE REPOSITORY INSPECTION
+# ============================================================
+
+class IDEInspectRequest(BaseModel):
+    repository: str = Field(..., min_length=3, max_length=200)
+    base_branch: Optional[str] = Field(default=None, max_length=120)
+
+
+class IDEFileSaveRequest(BaseModel):
+    repository: str = Field(..., min_length=3, max_length=200)
+    path: str = Field(..., min_length=1, max_length=240)
+    content: str = Field(..., min_length=1, max_length=100000)
+    base_branch: Optional[str] = Field(default=None, max_length=120)
+
+
+@app.post("/api/ide/inspect")
+async def ide_inspect_repository(request: IDEInspectRequest, http_request: Request):
+    token = _gh_edit_token(http_request)
+    if not token:
+        raise HTTPException(status_code=401, detail={"message": "Sign in with GitHub to inspect a repository."})
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", request.repository or ""):
+        raise HTTPException(status_code=400, detail={"message": "Repository must use owner/name format."})
+    try:
+        from agent_build import _github_call, read_repository_context
+        from ide_workspace import inspect_project
+        info = await asyncio.to_thread(_github_call, token, "GET", "/repos/" + request.repository)
+        default_branch = info.get("default_branch") or "main"
+        base = (request.base_branch or default_branch).strip()
+        snapshot = await asyncio.to_thread(read_repository_context, token, request.repository, 12, 80000)
+        report = inspect_project(snapshot.get("files") or [])
+        report.update({
+            "status": "success",
+            "repository": request.repository,
+            "default_branch": default_branch,
+            "base_branch": base,
+            "file_count_inspected": len(report["files"]),
+            "file_limit_notice": "Vector inspected a focused source snapshot, not every file in the repository.",
+            "preview_mode": "sandboxed_static_html" if report.get("preview_path") else "source_inspection_only",
+        })
+        return report
+    except HTTPException:
+        raise
+    except Exception as error:
+        logger.exception("Vector IDE repository inspection failed")
+        raise HTTPException(status_code=502, detail={"message": str(error)[:400]})
+
+
+@app.post("/api/ide/save")
+async def ide_save_file_as_pull_request(request: IDEFileSaveRequest, http_request: Request):
+    token = _gh_edit_token(http_request)
+    if not token:
+        raise HTTPException(status_code=401, detail={"message": "Sign in with GitHub before saving a file."})
+    try:
+        from agent_build import parse_build_spec, publish_build_as_pull_request
+        spec = parse_build_spec(json.dumps({
+            "title": "Vector IDE: update " + request.path[:70],
+            "summary": "User-edited source saved from Vector's multi-language IDE.",
+            "tests_summary": "Repository validation workflows should run on this pull request. Vector has not executed the project.",
+            "files": [{"path": request.path, "content": request.content}],
+        }))
+        result = await asyncio.to_thread(
+            publish_build_as_pull_request, request.repository, request.base_branch or "", spec, token
+        )
+        return {**result, "review_required": True, "message": "The edited file is proposed in a pull request. Review it before merging."}
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail={"message": str(error)})
+    except Exception as error:
+        logger.exception("Vector IDE file save failed")
+        raise HTTPException(status_code=502, detail={"message": str(error)[:400]})
+
 
 
 # 🛠️ GITHUB-BACKED CODING BUILD AGENT
