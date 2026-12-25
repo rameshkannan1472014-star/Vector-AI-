@@ -1902,7 +1902,7 @@ async def ask_ai(
                 intent_text,
             )
             and re.search(
-                r"\\b(list|show|find|check|open|read|inspect|browse|upload|push|commit|create|delete|update|edit|sync)\\b",
+                r"\b(list|show|find|check|open|read|inspect|browse|upload|push|commit|create|delete|update|edit|sync)\b",
                 intent_text,
                 re.IGNORECASE,
             )
