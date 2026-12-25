@@ -1618,8 +1618,8 @@ def get_groq_model_candidates() -> list[str]:
 # Groq's TPM quota includes both input and requested output tokens. Keep a
 # deliberate margin below the 8k on-demand tier instead of asking the API to
 # accept the entire context and discovering the limit after the request fails.
-GROQ_SAFE_REQUEST_TOKEN_BUDGET = 6500
-GROQ_PROMPT_CHAR_LIMIT = 7000
+GROQ_SAFE_REQUEST_TOKEN_BUDGET = 4500
+GROQ_PROMPT_CHAR_LIMIT = 4800
 
 
 def _compact_groq_prompt(prompt: str, max_chars: int = GROQ_PROMPT_CHAR_LIMIT) -> str:
@@ -1660,15 +1660,32 @@ def _groq_completion_budget(prompt: str, requested: int, system_text: str = SYST
     # and leave 1,500 tokens of headroom below the 8k TPM cap.
     estimated_input = math.ceil((len(system_text) + len(prompt)) / 1.7)
     available = GROQ_SAFE_REQUEST_TOKEN_BUDGET - estimated_input
-    return max(512, min(int(requested or 1200), available))
+    if available < 128:
+        raise RuntimeError("Vector could not fit this request inside Groq's safe token budget. Please split the task into smaller parts.")
+    return max(128, min(int(requested or 1200), available))
 
 
 def _is_groq_oversize_error(error: Exception) -> bool:
     message = str(error).lower()
     return any(marker in message for marker in (
-        "413", "request too large", "tokens per minute", "tpm",
-        "requested tokens", "reduce your message size",
+        "413", "request too large", "tokens per minute", "token per minute",
+        "tpm", "requested tokens", "reduce your message size",
     ))
+
+
+def _groq_rate_limit_message(error: Exception) -> str:
+    """Keep TPM, RPM and general provider throttling distinct for the user."""
+    detail = str(error).replace("\\n", " ").strip()
+    lowered = detail.lower()
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", {}) or {}
+    retry_after = headers.get("retry-after") or headers.get("Retry-After")
+    retry_note = f" Retry after {retry_after} seconds." if retry_after else ""
+    if any(term in lowered for term in ("tokens per minute", "token per minute", "tpm")):
+        return "Groq's token-per-minute allowance is full. Vector is reducing the request and trying its smaller-model fallback; if it remains full, wait for the quota window to reset." + (" Details: " + detail[:180] if detail else "")
+    if any(term in lowered for term in ("requests per minute", "request per minute", "rpm")):
+        return "Groq's requests-per-minute limit has been reached." + retry_note
+    return "Groq temporarily rate-limited this API key." + retry_note + (" Details: " + detail[:220] if detail else "")
 
 
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
@@ -1682,11 +1699,20 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         timeout=45,
         max_retries=0,
     )
-    prompt = _compact_groq_prompt(prompt)
+    requested_output = min(int(max_tokens or 1200), 1200)
+    prompt_char_budget = max(
+        1200,
+        min(
+            GROQ_PROMPT_CHAR_LIMIT,
+            int((GROQ_SAFE_REQUEST_TOKEN_BUDGET - requested_output - 250) * 1.7 - len(SYSTEM_INSTRUCTION)),
+        ),
+    )
+    prompt = _compact_groq_prompt(prompt, max_chars=prompt_char_budget)
     candidates = get_groq_model_candidates()
     response = None
     last_error = None
-    effective_max_tokens = _groq_completion_budget(prompt, max_tokens)
+    last_tpm_error = None
+    effective_max_tokens = _groq_completion_budget(prompt, requested_output)
     for model in candidates:
         for attempt in range(2):
             extra = {}
@@ -1710,18 +1736,19 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
             except Exception as error:
                 last_error = error
                 text = str(error).lower()
-                if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
-                    raise RuntimeError("Groq is rate-limited right now. Please wait a minute and try again.") from error
+                # Groq can report TPM exhaustion as HTTP 429. Check it before
+                # generic rate limiting so the request can be compacted/retried.
                 if _is_groq_oversize_error(error):
                     if attempt == 0:
-                        prompt = _compact_groq_prompt(prompt, max_chars=4200)
-                        effective_max_tokens = min(effective_max_tokens, 700)
-                        logger.warning("Groq request exceeded its TPM budget; retrying once with compact context and %s output tokens.", effective_max_tokens)
+                        prompt = _compact_groq_prompt(prompt, max_chars=1500)
+                        effective_max_tokens = min(effective_max_tokens, 384)
+                        logger.warning("Groq TPM/request-size limit reached; retrying compact request on %s.", model)
                         continue
-                    raise RuntimeError(
-                        "This request is still too large for Groq after automatic context reduction. "
-                        "Please split the task into smaller parts; Vector has kept your original message."
-                    ) from error
+                    last_tpm_error = error
+                    logger.warning("Groq model %s rejected the compact request; trying the next model.", model)
+                    break
+                if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
+                    raise RuntimeError(_groq_rate_limit_message(error)) from error
                 # Only retry other models for model/parameter errors. Repeating
                 # the same oversized payload against another model cannot help.
                 is_bad_request = any(marker in text for marker in ("400", "bad request", "invalid_request_error", "unsupported parameter"))
@@ -1733,6 +1760,11 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         if response is not None:
             break
     if response is None:
+        if last_tpm_error:
+            raise RuntimeError(
+                "Groq's tokens-per-minute (TPM) limit rejected the compact request on all available models. "
+                "This is a provider quota limit, not a Vector code error. Wait for the quota window to reset."
+            ) from last_tpm_error
         raise last_error or RuntimeError("No Groq model is available.")
     answer = response.choices[0].message.content
     if not answer:
@@ -1837,7 +1869,10 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
         timeout=60,
         max_retries=0,
     )
-    model = get_groq_model_candidates()[0]
+    model_candidates = get_groq_model_candidates()
+    model_index = 0
+    model = model_candidates[model_index]
+    tpm_retry_count = 0
     tools = [
         {"type":"function","function":{"name":"github_list_repositories","description":"List the signed-in user's GitHub repositories. Call this when asked to list or choose a repository.","parameters":{"type":"object","properties":{"visibility":{"type":"string","enum":["all","public","private"]}}}}},
         {"type":"function","function":{"name":"github_write_file","description":"Actually create or upload/replace a text file in the user's GitHub repository. You MUST call this to perform an upload, never just provide code in chat. Resolve a short repo name using the list tool first.","parameters":{"type":"object","properties":{"repo":{"type":"string","description":"Repository name or owner/name"},"path":{"type":"string","description":"Destination path including filename"},"content":{"type":"string","description":"Complete file content"},"message":{"type":"string","description":"Commit message"}},"required":["repo","path","content"]}}},
@@ -1846,8 +1881,8 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
         {"type":"function","function":{"name":"github_list_files","description":"List files in a repository or folder.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"path":{"type":"string"}},"required":["repo"]}}},
         {"type":"function","function":{"name":"github_create_repo","description":"Create a GitHub repository for the signed-in user.","parameters":{"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string"},"private":{"type":"boolean"}},"required":["name"]}}},
     ]
-    prompt = _compact_groq_prompt(prompt, max_chars=3800)
-    max_tokens = min(max_tokens, 1200)
+    prompt = _compact_groq_prompt(prompt, max_chars=2200)
+    max_tokens = min(int(max_tokens or 512), 512)
     messages = [
         {"role":"system","content":SYSTEM_INSTRUCTION + "\nFor GitHub requests, use the provided tools to perform the action. Never claim an operation succeeded unless its tool result says status success. For file upload, list repositories first if only a short repository name is given, then call github_write_file. Use the exact intended repository."},
         {"role":"user","content":prompt},
@@ -1856,12 +1891,37 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
         extra = {"max_completion_tokens":max_tokens} if "gpt-oss" in model else {"max_tokens":max_tokens}
         first_step = len(messages) == 2
         wants_action = bool(re.search(r"\b(upload|push|commit|save|add|create|write|update)\b", prompt, re.I))
-        response = client.chat.completions.create(
-            model=model, messages=messages, tools=tools,
-            # Never force a tool call: Groq may legitimately answer without one.
-            tool_choice="auto",
-            temperature=0.1, **extra
-        )
+        try:
+            response = client.chat.completions.create(
+                model=model, messages=messages, tools=tools,
+                # Never force a tool call: Groq may legitimately answer without one.
+                tool_choice="auto",
+                temperature=0.1, **extra
+            )
+        except Exception as error:
+            # TPM exhaustion can arrive as HTTP 429, so it must be handled
+            # before generic rate limits and retried with a smaller payload.
+            if _is_groq_oversize_error(error):
+                if tpm_retry_count == 0:
+                    prompt = _compact_groq_prompt(prompt, max_chars=1400)
+                    messages[1]["content"] = prompt
+                    max_tokens = 384
+                    tpm_retry_count = 1
+                    logger.warning("Groq GitHub request hit TPM/request-size limit; retrying with compact context.")
+                    continue
+                if tpm_retry_count == 1 and len(model_candidates) > 1:
+                    model_index += 1
+                    model = model_candidates[model_index]
+                    max_tokens = 256
+                    tpm_retry_count = 2
+                    logger.warning("Groq GitHub request still hit TPM limit; retrying with fallback model %s.", model)
+                    continue
+                raise RuntimeError(
+                    "Groq's tokens-per-minute (TPM) allowance is full. The compact request and fallback model were also rejected; wait for the quota window to reset."
+                ) from error
+            if any(marker in str(error).lower() for marker in ("429", "rate limit", "rate_limit", "too many requests")):
+                raise RuntimeError(_groq_rate_limit_message(error)) from error
+            raise
         message = response.choices[0].message
         calls = message.tool_calls or []
         if not calls:
@@ -2005,8 +2065,8 @@ async def ask_ai(
             )
         except Exception as github_error:
             text = str(github_error).lower()
-            if any(m in text for m in ("429", "rate limit", "rate_limit", "too many requests", "quota")):
-                raise RuntimeError("I am getting too many requests. Please try again in a minute.") from github_error
+            if any(m in text for m in ("429", "rate limit", "rate_limit", "too many requests", "quota", "tokens per minute", "tpm")):
+                raise RuntimeError(str(github_error)[:500]) from github_error
             raise RuntimeError("GitHub request failed: " + str(github_error)[:300]) from github_error
 
     # Groq is the only text provider for all chat/coding/project tasks.
@@ -2052,8 +2112,8 @@ async def ask_ai(
                 error_text = str(groq_error)
                 # Out of quota or too many requests: tell the person to wait,
                 # instead of silently switching to another model.
-                if any(m in error_text.lower() for m in ("429", "rate limit", "rate_limit", "too many requests", "quota")):
-                    raise RuntimeError("I am getting too many requests. Please try again in a minute.") from groq_error
+                if any(m in error_text.lower() for m in ("429", "rate limit", "rate_limit", "too many requests", "quota", "tokens per minute", "tpm")):
+                    raise RuntimeError(str(groq_error)[:500]) from groq_error
                 # Some Groq models may emit a tool-call response even though
                 # ordinary Groq chat is intentionally sent without tools.
                 # GitHub actions must be handled by Gemini's authenticated
@@ -2971,13 +3031,23 @@ If the user asks for a diagram, provide a simple diagram when useful.
         error_text = str(error).lower()
         if upstream_status is None and any(marker in error_text for marker in ("503", "service unavailable", "high demand", "temporarily unavailable")):
             upstream_status = 503
-        elif upstream_status is None and any(marker in error_text for marker in ("429", "resource_exhausted", "quota exceeded", "rate limit")):
+        elif upstream_status is None and any(marker in error_text for marker in (
+            "429", "resource_exhausted", "quota exceeded", "rate limit",
+            "tokens per minute", "token per minute", "tpm",
+            "requests per minute", "request per minute", "rpm",
+        )):
             upstream_status = 429
         status_code = upstream_status if upstream_status in {429, 503, 504} else 502
         if status_code in {503, 504}:
             public_message = "The AI service is busy right now. Please try again in a minute."
         elif status_code == 429:
-            public_message = "I am getting too many requests. Please try again in a minute."
+            lowered_error = error_text
+            if any(term in lowered_error for term in ("tokens per minute", "token per minute", "tpm")):
+                public_message = "Groq's token-per-minute allowance is full. Vector has already tried a smaller request; wait for the quota window to reset."
+            elif any(term in lowered_error for term in ("requests per minute", "request per minute", "rpm")):
+                public_message = "Groq's requests-per-minute limit has been reached. Wait for the reset interval before retrying."
+            else:
+                public_message = str(error)[:450] or "Groq temporarily rate-limited this request."
         else:
             public_message = str(error)[:1000]
         raise HTTPException(
