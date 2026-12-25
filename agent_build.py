@@ -26,14 +26,14 @@ BLOCKED_NAMES = {".env", ".env.local", ".env.production", "secrets.json", "id_rs
 
 
 def is_chat_build_request(prompt: str) -> bool:
-    """Route code tasks to chat when a repository is named or PR delivery is explicit."""
+    """Route repository-named coding tasks from chat, or explicit PR requests."""
     text = prompt or ""
     has_action = bool(re.search(
         r"\b(build|create|generate|implement|make|fix|repair|update|modify|add|write|refactor)\b",
         text, re.I,
     ))
     has_target = bool(re.search(
-        r"\b(app|application|website|web\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program)\b",
+        r"\b(app|application|website|web\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program|page|site|component|function|module|database|service|endpoint|bot|extension|library|plugin|mobile|desktop|login|auth|authentication|oauth)\b",
         text, re.I,
     ))
     has_repository = bool(extract_repository_from_prompt(text))
@@ -223,6 +223,77 @@ def _github_call(token: str, method: str, endpoint: str, payload: dict | None = 
     except Exception as exc:
         raise RuntimeError("GitHub request failed: " + type(exc).__name__) from exc
 
+
+
+def wait_for_github_checks(
+    repository: str, branch: str, token: str, timeout_seconds: int = 45
+) -> dict[str, Any]:
+    """Wait briefly for CI checks on the uploaded branch; never treat missing checks as success."""
+    try:
+        ref = _github_call(
+            token, "GET",
+            "/repos/" + repository + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/"),
+        )
+        sha = (ref.get("object") or {}).get("sha") or ""
+        if not sha:
+            return {"status": "unavailable", "message": "GitHub did not return the branch commit."}
+        deadline = time.time() + max(5, min(int(timeout_seconds), 60))
+        seen_checks = False
+        latest_names: list[str] = []
+        while time.time() < deadline:
+            check_data = _github_call(
+                token, "GET",
+                "/repos/" + repository + "/commits/" + sha + "/check-runs?per_page=100",
+            )
+            runs = check_data.get("check_runs") or []
+            status_data = _github_call(
+                token, "GET",
+                "/repos/" + repository + "/commits/" + sha + "/status",
+            )
+            statuses = status_data.get("statuses") or []
+            if runs or statuses:
+                seen_checks = True
+                latest_names = [str(item.get("name") or item.get("context") or "check") for item in runs + statuses]
+                pending_runs = [item for item in runs if item.get("status") != "completed"]
+                pending_statuses = [item for item in statuses if item.get("state") == "pending"]
+                if not pending_runs and not pending_statuses:
+                    failed_runs = [
+                        item for item in runs
+                        if item.get("conclusion") not in ("success", "skipped", "neutral")
+                    ]
+                    failed_statuses = [
+                        item for item in statuses
+                        if item.get("state") not in ("success",)
+                    ]
+                    if failed_runs or failed_statuses:
+                        return {
+                            "status": "failed",
+                            "checks": latest_names,
+                            "message": "One or more GitHub checks failed.",
+                        }
+                    return {
+                        "status": "passed",
+                        "checks": latest_names,
+                        "message": "All reported GitHub checks passed.",
+                    }
+            time.sleep(4)
+        if seen_checks:
+            return {
+                "status": "pending",
+                "checks": latest_names,
+                "message": "GitHub checks are still running; their final result was not available before the wait limit.",
+            }
+        return {
+            "status": "not_configured",
+            "checks": [],
+            "message": "No GitHub Actions or commit-status checks were detected for this repository.",
+        }
+    except Exception as exc:
+        return {
+            "status": "unavailable",
+            "checks": [],
+            "message": "Could not read GitHub checks: " + type(exc).__name__,
+        }
 
 def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[str, Any], token: str) -> dict[str, Any]:
     validation = validate_generated_files(spec.get("files") or [])
