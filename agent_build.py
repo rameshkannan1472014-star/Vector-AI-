@@ -44,6 +44,79 @@ def is_chat_build_request(prompt: str) -> bool:
     return has_action and has_target and (has_repository or has_delivery)
 
 
+def validate_generated_files(files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run non-executing syntax/config checks before generated code is uploaded."""
+    checks: list[dict[str, str]] = []
+    errors: list[str] = []
+    if not files:
+        return {
+            "passed": False,
+            "checks": checks,
+            "errors": ["No generated files to validate."],
+            "summary": "No files to validate.",
+        }
+
+    node = shutil.which("node")
+    for item in files:
+        path = str(item.get("path") or "")
+        content = item.get("content")
+        if not isinstance(content, str):
+            errors.append(f"{path or 'unknown file'}: content is not text.")
+            continue
+        lower = path.lower()
+        try:
+            if lower.endswith(".py"):
+                ast.parse(content, filename=path)
+                checks.append({"file": path, "check": "Python syntax", "status": "passed"})
+            elif lower.endswith(".json"):
+                json.loads(content)
+                checks.append({"file": path, "check": "JSON syntax", "status": "passed"})
+            elif lower.endswith((".js", ".mjs", ".cjs")):
+                if not node:
+                    checks.append({
+                        "file": path,
+                        "check": "JavaScript syntax",
+                        "status": "skipped",
+                        "detail": "Node.js is not installed on the Vector server.",
+                    })
+                    continue
+                temp_path = ""
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        "w", suffix=os.path.splitext(path)[1], encoding="utf-8", delete=False
+                    ) as handle:
+                        handle.write(content)
+                        temp_path = handle.name
+                    result = subprocess.run(
+                        [node, "--check", temp_path],
+                        capture_output=True,
+                        text=True,
+                        timeout=12,
+                        check=False,
+                    )
+                    if result.returncode:
+                        detail = (result.stderr or result.stdout or "Node syntax check failed").strip()[:1200]
+                        errors.append(f"{path}: {detail}")
+                    else:
+                        checks.append({"file": path, "check": "JavaScript syntax", "status": "passed"})
+                finally:
+                    if temp_path:
+                        try:
+                            os.unlink(temp_path)
+                        except OSError:
+                            pass
+        except (SyntaxError, ValueError, TypeError) as exc:
+            detail = getattr(exc, "msg", None) or str(exc)
+            line = getattr(exc, "lineno", None)
+            errors.append(f"{path}" + (f": line {line}" if line else "") + f": {detail}")
+
+    passed = not errors
+    passed_count = sum(1 for item in checks if item.get("status") == "passed")
+    skipped_count = sum(1 for item in checks if item.get("status") == "skipped")
+    summary = f"{passed_count} syntax/config check(s) passed; {skipped_count} skipped; {len(errors)} error(s)."
+    return {"passed": passed, "checks": checks, "errors": errors, "summary": summary}
+
+
 def extract_repository_from_context(context: str) -> str:
     """Read the explicitly selected owner/repository from Vector's workspace context."""
     match = re.search(r"CURRENT_REPO\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", context or "", re.I)
