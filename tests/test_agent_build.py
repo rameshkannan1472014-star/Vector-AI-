@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt
+from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -44,6 +44,30 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_returns_empty_when_no_repository_is_named(self):
         self.assertEqual(extract_repository_from_prompt("Build a calculator and open a PR"), "")
+
+
+    def test_routes_code_task_from_chat_when_exact_repository_is_named(self):
+        self.assertTrue(is_chat_build_request("Fix the login bug in octocat/demo"))
+
+    def test_does_not_route_build_without_an_explicit_repository(self):
+        self.assertFalse(is_chat_build_request("Build a calculator web app"))
+
+    def test_preflight_accepts_valid_python_and_json(self):
+        result = validate_generated_files([
+            {"path": "app.py", "content": "def add(a, b):\\n    return a + b\\n"},
+            {"path": "settings.json", "content": "{\\"enabled\\": true}"},
+        ])
+        self.assertTrue(result["passed"])
+        self.assertEqual(len(result["errors"]), 0)
+
+    def test_preflight_rejects_invalid_python(self):
+        result = validate_generated_files([{"path": "app.py", "content": "def broken(:\\n  pass"}])
+        self.assertFalse(result["passed"])
+        self.assertIn("app.py", result["errors"][0])
+
+    def test_preflight_rejects_invalid_json(self):
+        result = validate_generated_files([{"path": "settings.json", "content": "{bad json}"}])
+        self.assertFalse(result["passed"])
 
     def test_parses_plain_json(self):
         result = parse_build_spec(json.dumps({
