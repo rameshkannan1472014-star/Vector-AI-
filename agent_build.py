@@ -312,6 +312,7 @@ def wait_for_github_checks(
             return {"status": "unavailable", "message": "GitHub did not return the branch commit."}
         deadline = time.time() + max(5, min(int(timeout_seconds), 60))
         seen_checks = False
+        empty_polls = 0
         latest_names: list[str] = []
         while time.time() < deadline:
             check_data = _github_call(
@@ -326,6 +327,7 @@ def wait_for_github_checks(
             statuses = status_data.get("statuses") or []
             if runs or statuses:
                 seen_checks = True
+                empty_polls = 0
                 latest_names = [str(item.get("name") or item.get("context") or "check") for item in runs + statuses]
                 pending_runs = [item for item in runs if item.get("status") != "completed"]
                 pending_statuses = [item for item in statuses if item.get("state") == "pending"]
@@ -348,6 +350,14 @@ def wait_for_github_checks(
                         "status": "passed",
                         "checks": latest_names,
                         "message": "All reported GitHub checks passed.",
+                    }
+            else:
+                empty_polls += 1
+                if empty_polls >= 4:
+                    return {
+                        "status": "not_configured",
+                        "checks": [],
+                        "message": "No GitHub Actions or commit-status checks were detected for this repository.",
                     }
             time.sleep(4)
         if seen_checks:
