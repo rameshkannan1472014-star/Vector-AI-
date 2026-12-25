@@ -137,7 +137,7 @@ def _normalize_repository_name(value: str) -> str:
 
 def extract_repository_from_context(context: str) -> str:
     """Read and normalize the explicitly selected repository in workspace context."""
-    match = re.search(r"CURRENT_REPO\s*:\s*([^\s<>`\\"']+)", context or "", re.I)
+    match = re.search(r"CURRENT_REPO\s*:\s*([^\s<>]+)", context or "", re.I)
     return _normalize_repository_name(match.group(1)) if match else ""
 
 
