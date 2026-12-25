@@ -366,7 +366,7 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
     for item in files:
         if not isinstance(item, dict):
             raise ValueError("Each generated file must contain a path and content.")
-        path = str(item.get("path") or "").replace("\", "/").strip()
+        path = str(item.get("path") or "").replace("\\", "/").strip()
         body = item.get("content")
         if not path or path.startswith("/") or any(p in ("", ".", "..") for p in path.split("/")):
             raise ValueError("A generated file has an unsafe repository path.")
