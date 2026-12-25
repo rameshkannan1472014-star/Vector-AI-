@@ -1152,7 +1152,8 @@ function openIDE(){
 
 async function inspectIDERepo(){
   const repo = String(($('ideRepo') && $('ideRepo').value) || '').trim();
-  if (!/^[A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+$/.test(repo)){ toast('Enter a repository as owner/name'); return; }
+  const repoParts = repo.split('/');
+  if (repoParts.length !== 2 || !repoParts.every(part => /^[A-Za-z0-9_.-]+$/.test(part))){ toast('Enter a repository as owner/name'); return; }
   if (!(me && authProviders.github)){ openGate(); toast('Sign in with GitHub first'); return; }
   const status = $('ideStatus');
   const report = $('ideReport');
@@ -1232,7 +1233,7 @@ async function ideAskVector(){
   if (task.length < 8){ toast('Describe the change you want Vector to make'); return; }
   const status = $('ideStatus');
   status.textContent = 'Vector is preparing a proposed change…';
-  const context = (ideWorkspace.files||[]).map(f=>'FILE: '+f.path+'\\n'+f.content).join('\\n\\n').slice(0,12000);
+  const context = (ideWorkspace.files||[]).map(f=>'FILE: '+f.path+'\n'+f.content).join('\n\n').slice(0,12000);
   try{
     const res = await credFetch('/api/agent/build',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({repository:ideWorkspace.repository,base_branch:ideWorkspace.base_branch,task:task,project_context:context,provider:'groq'})});
     const data = await res.json().catch(()=>null);
