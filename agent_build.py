@@ -119,7 +119,7 @@ def validate_generated_files(files: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _normalize_repository_name(value: str) -> str:
     """Normalize owner/repository text copied from prose or Markdown."""
-    candidate = (value or "").strip().strip("`'\\"<>[](){}")
+    candidate = (value or "").strip().strip("`'\"<>[](){}")
     candidate = candidate.rstrip(".,;:!?")
     candidate = candidate.rstrip("/")
     if candidate.lower().endswith(".git"):
@@ -137,7 +137,7 @@ def _normalize_repository_name(value: str) -> str:
 
 def extract_repository_from_context(context: str) -> str:
     """Read and normalize the explicitly selected repository in workspace context."""
-    match = re.search(r"CURRENT_REPO\\s*:\\s*([^\\s<>`\\\"']+)", context or "", re.I)
+    match = re.search(r"CURRENT_REPO\s*:\s*([^\s<>`\\"']+)", context or "", re.I)
     return _normalize_repository_name(match.group(1)) if match else ""
 
 
@@ -145,7 +145,7 @@ def extract_repository_from_prompt(prompt: str) -> str:
     """Return only one explicitly named owner/repository or GitHub repository URL."""
     text = prompt or ""
     url_match = re.search(
-        r"https?://github\\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\\.git)?(?:[/?#\\s)\\]>,]|$)",
+        r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#\s)\]>,]|$)",
         text,
         re.I,
     )
@@ -366,7 +366,7 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
     for item in files:
         if not isinstance(item, dict):
             raise ValueError("Each generated file must contain a path and content.")
-        path = str(item.get("path") or "").replace("\\", "/").strip()
+        path = str(item.get("path") or "").replace("\", "/").strip()
         body = item.get("content")
         if not path or path.startswith("/") or any(p in ("", ".", "..") for p in path.split("/")):
             raise ValueError("A generated file has an unsafe repository path.")
