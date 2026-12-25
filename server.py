@@ -1894,6 +1894,19 @@ async def ask_ai(
                 re.IGNORECASE,
             )
         )
+        # An explicit owner/repository plus a read or write verb is enough
+        # to route the request to the authenticated GitHub tools.
+        or (
+            re.search(
+                r"(?<![A-Za-z0-9_.-])[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}(?![A-Za-z0-9_.-])",
+                intent_text,
+            )
+            and re.search(
+                r"\b(list|show|find|check|open|read|inspect|browse|upload|push|commit|create|delete|update|edit|sync)\b",
+                intent_text,
+                re.IGNORECASE,
+            )
+        )
         # In the GitHub-connected coding app, short file actions such as
         # "upload files" may omit the word GitHub or repository. Route these
         # to the authenticated GitHub handler rather than sending them to Groq.
