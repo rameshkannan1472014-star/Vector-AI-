@@ -182,7 +182,7 @@ def _read_repository_context_via_git(repository: str, max_files: int, max_chars:
             candidates = []
             for line in listing.stdout.splitlines():
                 try:
-                    metadata, path = line.split("\\t", 1)
+                    metadata, path = line.split("\t", 1)
                     fields = metadata.split()
                     if len(fields) < 4 or fields[1] != "blob":
                         continue
