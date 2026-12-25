@@ -1032,7 +1032,18 @@ async function send(){
     if (generatedFiles.length) renderGeneratedFiles(bodyEl.parentElement, generatedFiles);
     if (answerInfo && answerInfo.video_suggestions) appendYouTubeSuggestionCards(bodyEl, answerInfo.video_suggestions);
   } else {
-    bodyEl.innerHTML = plainRender(answer);
+    const githubAuthFailed = /GitHub API 401:\\s*Bad credentials|GitHub sign-in has expired|GitHub authentication failed/i.test(String(answer || ''));
+    if (githubAuthFailed) {
+      bodyEl.innerHTML = plainRender('Vector’s saved GitHub connection is no longer accepted by GitHub. Reconnect your GitHub account to continue. Your repositories and files have not been changed.');
+      const reconnect = document.createElement('button');
+      reconnect.type = 'button';
+      reconnect.className = 'set-btn';
+      reconnect.textContent = 'Reconnect GitHub';
+      reconnect.addEventListener('click', () => { window.location.assign('/auth/github'); });
+      bodyEl.appendChild(reconnect);
+    } else {
+      bodyEl.innerHTML = plainRender(answer);
+    }
   }
 
   attachActions(bodyEl.parentElement, failed ? -1 : turns.length - 1);
