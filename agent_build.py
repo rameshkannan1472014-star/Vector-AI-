@@ -148,10 +148,24 @@ def extract_repository_from_prompt(prompt: str) -> str:
     return candidate
 
 
-def _read_repository_context_via_git(repository: str, max_files: int, max_chars: int) -> dict[str, Any]:
-    """Read a public repository through Git smart HTTP when REST API quota is exhausted.
+def _git_auth_environment(token: str = "") -> dict[str, str]:
+    """Build a non-interactive Git environment; credentials stay out of URLs and argv."""
+    env = os.environ.copy()
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    if token:
+        credential = base64.b64encode(("x-access-token:" + token).encode("utf-8")).decode("ascii")
+        env["GIT_CONFIG_COUNT"] = "1"
+        env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
+        env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + credential
+    return env
 
-    This is a read-only metadata/source operation. No repository code is executed.
+
+def _read_repository_context_via_git(repository: str, max_files: int, max_chars: int, token: str = "") -> dict[str, Any]:
+    """Read repository source through Git smart HTTP when REST API reads are blocked.
+
+    Uses the existing GitHub session when available. Credentials are supplied through
+    Git's process environment, never embedded in the remote URL or command arguments.
+    This is read-only; no repository code is executed.
     """
     git = shutil.which("git")
     if not git:
@@ -169,6 +183,7 @@ def _read_repository_context_via_git(repository: str, max_files: int, max_chars:
                 [git, "clone", "--depth", "1", "--filter=blob:none", "--no-tags",
                  "--no-checkout", clone_url, repo_dir],
                 capture_output=True, text=True, timeout=90, check=True,
+                env=_git_auth_environment(token),
             )
             branch_result = subprocess.run(
                 [git, "-C", repo_dir, "symbolic-ref", "--short", "HEAD"],
@@ -248,7 +263,7 @@ def read_repository_context(token: str, repository: str, max_files: int = 8, max
         # If REST is rate-limited/blocked, read public source through Git smart HTTP.
         if "HTTP 403" not in str(api_error) and "rate limit" not in str(api_error).lower():
             raise
-        return _read_repository_context_via_git(repository, max_files, max_chars)
+        return _read_repository_context_via_git(repository, max_files, max_chars, token)
     entries = tree.get("tree") or []
     preferred = (
         "README.md", "pyproject.toml", "requirements.txt", "package.json",
