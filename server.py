@@ -2966,7 +2966,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
         repo_list_request = bool(
             re.search(r"\b(github|git\s*hub|my\s+repos?|repositories|repo list)\b", request.prompt, re.IGNORECASE)
             and re.search(
-                r"\b(list|show|what\s+(?:are|is)|which|display|browse)\b",
+                r"\b(list|show|what\s+(?:are|is)|which|display|browse|how\s+many|count|number\s+of)\b",
                 request.prompt,
                 re.IGNORECASE,
             )
