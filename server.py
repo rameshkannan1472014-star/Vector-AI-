@@ -1762,7 +1762,7 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
     if response is None:
         if last_tpm_error:
             raise RuntimeError(
-                "Groq's token/request limit rejected the compact request on all available models. "
+                "Groq's tokens-per-minute (TPM) limit rejected the compact request on all available models. "
                 "This is a provider quota limit, not a Vector code error. Wait for the quota window to reset."
             ) from last_tpm_error
         raise last_error or RuntimeError("No Groq model is available.")
@@ -1917,7 +1917,7 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
                     logger.warning("Groq GitHub request still hit TPM limit; retrying with fallback model %s.", model)
                     continue
                 raise RuntimeError(
-                    "Groq's token-per-minute allowance is full. The compact request and fallback model were also rejected; wait for the quota window to reset."
+                    "Groq's tokens-per-minute (TPM) allowance is full. The compact request and fallback model were also rejected; wait for the quota window to reset."
                 ) from error
             if any(marker in str(error).lower() for marker in ("429", "rate limit", "rate_limit", "too many requests")):
                 raise RuntimeError(_groq_rate_limit_message(error)) from error
@@ -3031,7 +3031,11 @@ If the user asks for a diagram, provide a simple diagram when useful.
         error_text = str(error).lower()
         if upstream_status is None and any(marker in error_text for marker in ("503", "service unavailable", "high demand", "temporarily unavailable")):
             upstream_status = 503
-        elif upstream_status is None and any(marker in error_text for marker in ("429", "resource_exhausted", "quota exceeded", "rate limit")):
+        elif upstream_status is None and any(marker in error_text for marker in (
+            "429", "resource_exhausted", "quota exceeded", "rate limit",
+            "tokens per minute", "token per minute", "tpm",
+            "requests per minute", "request per minute", "rpm",
+        )):
             upstream_status = 429
         status_code = upstream_status if upstream_status in {429, 503, 504} else 502
         if status_code in {503, 504}:
