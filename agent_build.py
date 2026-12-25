@@ -148,16 +148,107 @@ def extract_repository_from_prompt(prompt: str) -> str:
     return candidate
 
 
+def _read_repository_context_via_git(repository: str, max_files: int, max_chars: int) -> dict[str, Any]:
+    """Read a public repository through Git smart HTTP when REST API quota is exhausted.
+
+    This is a read-only metadata/source operation. No repository code is executed.
+    """
+    git = shutil.which("git")
+    if not git:
+        raise RuntimeError("GitHub API rate limit/access blocked the REST read, and Git is unavailable for public-repository fallback.")
+    preferred = (
+        "README.md", "pyproject.toml", "requirements.txt", "package.json",
+        "index.html", "server.py", "app.py", "main.py", "src/",
+        "frontend/", "backend/", "tests/",
+    )
+    with tempfile.TemporaryDirectory(prefix="vector-repo-read-") as temp_dir:
+        repo_dir = os.path.join(temp_dir, "repo")
+        clone_url = "https://github.com/" + repository + ".git"
+        try:
+            subprocess.run(
+                [git, "clone", "--depth", "1", "--filter=blob:none", "--no-tags",
+                 "--no-checkout", clone_url, repo_dir],
+                capture_output=True, text=True, timeout=90, check=True,
+            )
+            branch_result = subprocess.run(
+                [git, "-C", repo_dir, "symbolic-ref", "--short", "HEAD"],
+                capture_output=True, text=True, timeout=8, check=False,
+            )
+            branch = branch_result.stdout.strip() or "default"
+            listing = subprocess.run(
+                [git, "-C", repo_dir, "ls-tree", "-r", "--long", "HEAD"],
+                capture_output=True, text=True, timeout=20, check=True,
+            )
+            candidates = []
+            for line in listing.stdout.splitlines():
+                try:
+                    metadata, path = line.split("\t", 1)
+                    fields = metadata.split()
+                    if len(fields) < 4 or fields[1] != "blob":
+                        continue
+                    size = int(fields[3])
+                except (ValueError, IndexError):
+                    continue
+                lower = path.lower()
+                if any(part in {"node_modules", "vendor", "dist", "build", "__pycache__"} for part in lower.split("/")):
+                    continue
+                if lower.startswith((".github/", "uploads/", "data/")) or lower.endswith((
+                    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip",
+                    ".mp4", ".mp3", ".woff", ".woff2", ".ttf", ".lock",
+                )):
+                    continue
+                if lower.split("/")[-1].startswith(".env") or any(
+                    word in lower for word in ("secret", "credential", "private_key")
+                ):
+                    continue
+                if size <= 0 or size > 18000:
+                    continue
+                score = next((len(preferred) - i for i, marker in enumerate(preferred)
+                              if lower == marker or lower.startswith(marker)), 0)
+                candidates.append((score, path, size))
+            candidates.sort(key=lambda item: (-item[0], item[1]))
+            documents = []
+            used = 0
+            for _, path, _ in candidates:
+                if len(documents) >= max_files or used >= max_chars:
+                    break
+                shown = subprocess.run(
+                    [git, "-C", repo_dir, "show", "HEAD:" + path],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=12, check=False,
+                )
+                if shown.returncode:
+                    continue
+                content = shown.stdout[:max_chars - used]
+                if not content.strip():
+                    continue
+                documents.append({"path": path, "content": content})
+                used += len(content)
+            return {"default_branch": branch, "files": documents}
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("Public Git repository fallback timed out while reading the repository.") from exc
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "Git clone/read failed").strip()[:220]
+            raise RuntimeError("Public Git repository fallback failed: " + detail) from exc
+
+
 def read_repository_context(token: str, repository: str, max_files: int = 8, max_chars: int = 36000) -> dict[str, Any]:
     """Read a small, safe source snapshot from the named repository for coding context."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
         raise ValueError("Repository must use owner/name format.")
-    info = _github_call(token, "GET", "/repos/" + repository)
-    branch = info.get("default_branch") or "main"
-    tree = _github_call(
-        token, "GET",
-        "/repos/" + repository + "/git/trees/" + urllib.parse.quote(branch, safe="") + "?recursive=1",
-    )
+    try:
+        info = _github_call(token, "GET", "/repos/" + repository)
+        branch = info.get("default_branch") or "main"
+        tree = _github_call(
+            token, "GET",
+            "/repos/" + repository + "/git/trees/" + urllib.parse.quote(branch, safe="") + "?recursive=1",
+        )
+    except RuntimeError as api_error:
+        # GitHub's unauthenticated REST quota is shared by hosted server IPs.
+        # If REST is rate-limited/blocked, read public source through Git smart HTTP.
+        if "HTTP 403" not in str(api_error) and "rate limit" not in str(api_error).lower():
+            raise
+        return _read_repository_context_via_git(repository, max_files, max_chars)
     entries = tree.get("tree") or []
     preferred = (
         "README.md", "pyproject.toml", "requirements.txt", "package.json",
@@ -305,9 +396,16 @@ def _github_call(token: str, method: str, endpoint: str, payload: dict | None = 
                     return json.loads(raw) if raw.strip() else {}
             except urllib.error.HTTPError as anonymous_exc:
                 if anonymous_exc.code != 404:
+                    anonymous_message = ""
+                    try:
+                        payload = json.loads(anonymous_exc.read().decode("utf-8", errors="replace"))
+                        anonymous_message = str(payload.get("message") or "")
+                    except Exception:
+                        pass
+                    suffix = (" " + anonymous_message[:180]) if anonymous_message else ""
                     raise RuntimeError(
                         "GitHub read failed for GET " + endpoint
-                        + " (HTTP " + str(anonymous_exc.code) + ")."
+                        + " (HTTP " + str(anonymous_exc.code) + ")." + suffix
                     ) from anonymous_exc
         detail = "GitHub rejected " + method.upper() + " " + endpoint + " (HTTP " + str(exc.code) + ")."
         try:
