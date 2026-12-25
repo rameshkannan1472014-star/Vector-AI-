@@ -5567,7 +5567,7 @@ async def ide_generate_code(request: IDEGenerateRequest, http_request: Request):
         knowledge_reference_count = 0
         try:
             from coding_knowledge import retrieve_knowledge_context
-            retrieval_query = "\\n".join([
+            retrieval_query = "\n".join([
                 request.task,
                 request.selected_path or "",
                 request.current_file_content or "",
@@ -5577,7 +5577,7 @@ async def ide_generate_code(request: IDEGenerateRequest, http_request: Request):
                 retrieve_knowledge_context, retrieval_query, 8, 12000
             )
             if knowledge_context:
-                knowledge_reference_count = max(0, knowledge_context.count("\\n\\n["))
+                knowledge_reference_count = max(0, knowledge_context.count("\n\n["))
         except Exception:
             logger.exception("IDE coding knowledge retrieval failed; continuing without RAG.")
 
