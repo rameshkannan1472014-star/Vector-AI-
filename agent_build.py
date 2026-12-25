@@ -117,23 +117,40 @@ def validate_generated_files(files: list[dict[str, Any]]) -> dict[str, Any]:
     return {"passed": passed, "checks": checks, "errors": errors, "summary": summary}
 
 
-def extract_repository_from_context(context: str) -> str:
-    """Read the explicitly selected owner/repository from Vector's workspace context."""
-    match = re.search(r"CURRENT_REPO\s*:\s*([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", context or "", re.I)
-    return match.group(1) if match else ""
+def _normalize_repository_name(value: str) -> str:
+    """Normalize owner/repository text copied from prose or Markdown."""
+    candidate = (value or "").strip().strip("`'\"<>[](){}")
+    candidate = candidate.rstrip(".,;:!?")
+    candidate = candidate.rstrip("/")
+    if candidate.lower().endswith(".git"):
+        candidate = candidate[:-4]
+    parts = candidate.split("/")
+    if len(parts) != 2:
+        return ""
+    owner, name = (part.rstrip(".,;:!?") for part in parts)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", owner):
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", name):
+        return ""
+    return owner + "/" + name
 
+
+def extract_repository_from_context(context: str) -> str:
+    """Read and normalize the explicitly selected repository in workspace context."""
+    match = re.search(r"CURRENT_REPO\s*:\s*([^\s<>]+)", context or "", re.I)
+    return _normalize_repository_name(match.group(1)) if match else ""
 
 
 def extract_repository_from_prompt(prompt: str) -> str:
-    """Return only an explicitly named owner/repository or GitHub repository URL."""
+    """Return only one explicitly named owner/repository or GitHub repository URL."""
     text = prompt or ""
     url_match = re.search(
-        r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:\.git)?(?:[/?#\s]|$)",
+        r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?(?:[/?#\s)\]>,]|$)",
         text,
         re.I,
     )
     if url_match:
-        candidate = url_match.group(1).removesuffix(".git")
+        candidate = _normalize_repository_name(url_match.group(1))
     else:
         matches = re.findall(
             r"(?<![A-Za-z0-9_.-])([A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99})(?![A-Za-z0-9_.-])",
@@ -142,8 +159,8 @@ def extract_repository_from_prompt(prompt: str) -> str:
         # A single explicit owner/repo is required; never guess between several.
         if len(set(matches)) != 1:
             return ""
-        candidate = matches[0]
-    if candidate.lower() in {"http/github", "www/github"}:
+        candidate = _normalize_repository_name(matches[0])
+    if not candidate or candidate.lower() in {"http/github", "www/github"}:
         return ""
     return candidate
 
@@ -167,6 +184,9 @@ def _read_repository_context_via_git(repository: str, max_files: int, max_chars:
     Git's process environment, never embedded in the remote URL or command arguments.
     This is read-only; no repository code is executed.
     """
+    repository = _normalize_repository_name(repository)
+    if not repository:
+        raise ValueError("Repository must use a valid owner/name format before Git fallback.")
     git = shutil.which("git")
     if not git:
         raise RuntimeError("GitHub API rate limit/access blocked the REST read, and Git is unavailable for public-repository fallback.")
@@ -249,8 +269,9 @@ def _read_repository_context_via_git(repository: str, max_files: int, max_chars:
 
 def read_repository_context(token: str, repository: str, max_files: int = 8, max_chars: int = 36000) -> dict[str, Any]:
     """Read a small, safe source snapshot from the named repository for coding context."""
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
-        raise ValueError("Repository must use owner/name format.")
+    repository = _normalize_repository_name(repository)
+    if not repository:
+        raise ValueError("Repository must use a valid owner/name format without trailing punctuation.")
     try:
         info = _github_call(token, "GET", "/repos/" + repository)
         branch = info.get("default_branch") or "main"

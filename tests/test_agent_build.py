@@ -23,6 +23,24 @@ class AgentBuildSpecTests(unittest.TestCase):
     def test_requires_selected_repository_context(self):
         self.assertEqual(extract_repository_from_context("No repository selected"), "")
 
+    def test_context_repository_strips_sentence_punctuation(self):
+        self.assertEqual(
+            extract_repository_from_context("CURRENT_REPO: rameshkannan1472014-star/short."),
+            "rameshkannan1472014-star/short",
+        )
+
+    def test_prompt_repository_strips_sentence_punctuation(self):
+        self.assertEqual(
+            extract_repository_from_prompt("Fix the bug in rameshkannan1472014-star/short."),
+            "rameshkannan1472014-star/short",
+        )
+
+    def test_markdown_github_url_extracts_clean_repository(self):
+        self.assertEqual(
+            extract_repository_from_prompt("Use [the repo](https://github.com/rameshkannan1472014-star/short/) please."),
+            "rameshkannan1472014-star/short",
+        )
+
 
     def test_extracts_explicit_repository_from_prompt(self):
         self.assertEqual(
