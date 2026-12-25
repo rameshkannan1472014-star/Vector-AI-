@@ -3,9 +3,14 @@
 Generated changes are committed to an isolated branch and proposed as a PR.
 This module never executes generated code or shell commands on the web server.
 """
+import ast
 import base64
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -21,12 +26,95 @@ BLOCKED_NAMES = {".env", ".env.local", ".env.production", "secrets.json", "id_rs
 
 
 def is_chat_build_request(prompt: str) -> bool:
-    """Identify a software build request that explicitly asks for a branch or PR."""
+    """Route repository-named coding tasks from chat, or explicit PR requests."""
     text = prompt or ""
-    has_action = bool(re.search(r"\b(build|create|generate|implement|make)\b", text, re.I))
-    has_target = bool(re.search(r"\b(app|application|website|web\s+app|project|calculator|game|software|tool)\b", text, re.I))
-    has_delivery = bool(re.search(r"\b(pull\s+request|pull-request|\bpr\b|new\s+branch|create\s+(?:a\s+)?branch)\b", text, re.I))
-    return has_action and has_target and has_delivery
+    has_action = bool(re.search(
+        r"\b(build|create|generate|implement|make|fix|repair|update|modify|add|write|refactor)\b",
+        text, re.I,
+    ))
+    has_target = bool(re.search(
+        r"\b(app|application|website|web\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program|page|site|component|function|module|database|service|endpoint|bot|extension|library|plugin|mobile|desktop|login|auth|authentication|oauth)\b",
+        text, re.I,
+    ))
+    has_repository = bool(extract_repository_from_prompt(text))
+    has_delivery = bool(re.search(
+        r"\b(pull\s+request|pull-request|\bpr\b|new\s+branch|create\s+(?:a\s+)?branch)\b",
+        text, re.I,
+    ))
+    return has_action and has_target and (has_repository or has_delivery)
+
+
+def validate_generated_files(files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run non-executing syntax/config checks before generated code is uploaded."""
+    checks: list[dict[str, str]] = []
+    errors: list[str] = []
+    if not files:
+        return {
+            "passed": False,
+            "checks": checks,
+            "errors": ["No generated files to validate."],
+            "summary": "No files to validate.",
+        }
+
+    node = shutil.which("node")
+    for item in files:
+        path = str(item.get("path") or "")
+        content = item.get("content")
+        if not isinstance(content, str):
+            errors.append(f"{path or 'unknown file'}: content is not text.")
+            continue
+        lower = path.lower()
+        try:
+            if lower.endswith(".py"):
+                ast.parse(content, filename=path)
+                checks.append({"file": path, "check": "Python syntax", "status": "passed"})
+            elif lower.endswith(".json"):
+                json.loads(content)
+                checks.append({"file": path, "check": "JSON syntax", "status": "passed"})
+            elif lower.endswith((".js", ".mjs", ".cjs")):
+                if not node:
+                    checks.append({
+                        "file": path,
+                        "check": "JavaScript syntax",
+                        "status": "skipped",
+                        "detail": "Node.js is not installed on the Vector server.",
+                    })
+                    continue
+                temp_path = ""
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        "w", suffix=os.path.splitext(path)[1], encoding="utf-8", delete=False
+                    ) as handle:
+                        handle.write(content)
+                        temp_path = handle.name
+                    result = subprocess.run(
+                        [node, "--check", temp_path],
+                        capture_output=True,
+                        text=True,
+                        timeout=12,
+                        check=False,
+                    )
+                    if result.returncode:
+                        detail = (result.stderr or result.stdout or "Node syntax check failed").strip()[:1200]
+                        errors.append(f"{path}: {detail}")
+                    else:
+                        checks.append({"file": path, "check": "JavaScript syntax", "status": "passed"})
+                finally:
+                    if temp_path:
+                        try:
+                            os.unlink(temp_path)
+                        except OSError:
+                            pass
+        except (SyntaxError, ValueError, TypeError) as exc:
+            detail = getattr(exc, "msg", None) or str(exc)
+            line = getattr(exc, "lineno", None)
+            errors.append(f"{path}" + (f": line {line}" if line else "") + f": {detail}")
+
+    passed = not errors
+    passed_count = sum(1 for item in checks if item.get("status") == "passed")
+    skipped_count = sum(1 for item in checks if item.get("status") == "skipped")
+    summary = f"{passed_count} syntax/config check(s) passed; {skipped_count} skipped; {len(errors)} error(s)."
+    return {"passed": passed, "checks": checks, "errors": errors, "summary": summary}
 
 
 def extract_repository_from_context(context: str) -> str:
@@ -209,7 +297,91 @@ def _github_call(token: str, method: str, endpoint: str, payload: dict | None = 
         raise RuntimeError("GitHub request failed: " + type(exc).__name__) from exc
 
 
+
+def wait_for_github_checks(
+    repository: str, branch: str, token: str, timeout_seconds: int = 45
+) -> dict[str, Any]:
+    """Wait briefly for CI checks on the uploaded branch; never treat missing checks as success."""
+    try:
+        ref = _github_call(
+            token, "GET",
+            "/repos/" + repository + "/git/ref/heads/" + urllib.parse.quote(branch, safe="/"),
+        )
+        sha = (ref.get("object") or {}).get("sha") or ""
+        if not sha:
+            return {"status": "unavailable", "message": "GitHub did not return the branch commit."}
+        deadline = time.time() + max(5, min(int(timeout_seconds), 60))
+        seen_checks = False
+        empty_polls = 0
+        latest_names: list[str] = []
+        while time.time() < deadline:
+            check_data = _github_call(
+                token, "GET",
+                "/repos/" + repository + "/commits/" + sha + "/check-runs?per_page=100",
+            )
+            runs = check_data.get("check_runs") or []
+            status_data = _github_call(
+                token, "GET",
+                "/repos/" + repository + "/commits/" + sha + "/status",
+            )
+            statuses = status_data.get("statuses") or []
+            if runs or statuses:
+                seen_checks = True
+                empty_polls = 0
+                latest_names = [str(item.get("name") or item.get("context") or "check") for item in runs + statuses]
+                pending_runs = [item for item in runs if item.get("status") != "completed"]
+                pending_statuses = [item for item in statuses if item.get("state") == "pending"]
+                if not pending_runs and not pending_statuses:
+                    failed_runs = [
+                        item for item in runs
+                        if item.get("conclusion") not in ("success", "skipped", "neutral")
+                    ]
+                    failed_statuses = [
+                        item for item in statuses
+                        if item.get("state") not in ("success",)
+                    ]
+                    if failed_runs or failed_statuses:
+                        return {
+                            "status": "failed",
+                            "checks": latest_names,
+                            "message": "One or more GitHub checks failed.",
+                        }
+                    return {
+                        "status": "passed",
+                        "checks": latest_names,
+                        "message": "All reported GitHub checks passed.",
+                    }
+            else:
+                empty_polls += 1
+                if empty_polls >= 4:
+                    return {
+                        "status": "not_configured",
+                        "checks": [],
+                        "message": "No GitHub Actions or commit-status checks were detected for this repository.",
+                    }
+            time.sleep(4)
+        if seen_checks:
+            return {
+                "status": "pending",
+                "checks": latest_names,
+                "message": "GitHub checks are still running; their final result was not available before the wait limit.",
+            }
+        return {
+            "status": "not_configured",
+            "checks": [],
+            "message": "No GitHub Actions or commit-status checks were detected for this repository.",
+        }
+    except Exception as exc:
+        return {
+            "status": "unavailable",
+            "checks": [],
+            "message": "Could not read GitHub checks: " + type(exc).__name__,
+        }
+
 def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[str, Any], token: str) -> dict[str, Any]:
+    validation = validate_generated_files(spec.get("files") or [])
+    if not validation["passed"]:
+        raise ValueError("Pre-upload validation failed: " + " | ".join(validation["errors"][:8]))
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
         raise ValueError("Repository must use owner/name format.")
     if not token:
@@ -249,9 +421,13 @@ def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[
         "## Vector AI build proposal\n\n" + (spec.get("summary") or "Generated implementation changes.")
         + "\n\n### Files changed\n"
         + "\n".join("- " + item["path"] for item in spec["files"])
-        + "\n\n### Validation\n"
-        + (spec.get("tests_summary") or "Configured GitHub Actions checks will run on this pull request.")
-        + "\n\nSafety: this is an isolated branch. Review the diff and CI results before merging."
+        + "\n\n### Pre-upload validation\n"
+        + validation["summary"]
+        + "\n\n"
+        + "\n".join("- " + item["file"] + ": " + item["check"] + " " + item["status"] for item in validation["checks"])
+        + "\n\n### Test status\n"
+        + "Vector ran static syntax/configuration checks only. It did not execute repository code or claim the project's runtime test suite passed. Review any GitHub Actions checks available for this pull request."
+        + "\n\nSafety: changes are isolated on a branch. Review the diff and CI results before merging."
     )
     pr = _github_call(token, "POST", "/repos/" + repository + "/pulls", {
         "title": spec["title"], "head": branch, "base": base, "body": body
@@ -263,5 +439,6 @@ def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[
         "pull_request_number": pr.get("number"),
         "files_changed": len(spec["files"]),
         "tests_executed": False,
-        "message": "Changes are proposed for review. GitHub Actions results must be checked before merging.",
+        "preflight_validation": validation,
+        "message": "Pre-upload syntax/configuration checks passed. Runtime tests were not executed by the production server; review available GitHub Actions checks before merging.",
     }
