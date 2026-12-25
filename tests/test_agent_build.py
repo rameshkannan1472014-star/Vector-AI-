@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files
+from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -51,6 +51,14 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_does_not_route_build_without_an_explicit_repository(self):
         self.assertFalse(is_chat_build_request("Build a calculator web app"))
+
+    def test_git_fallback_uses_auth_header_without_embedding_token_in_url(self):
+        token = "test-token-not-real"
+        env = _git_auth_environment(token)
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
+        self.assertTrue(env["GIT_CONFIG_VALUE_0"].startswith("AUTHORIZATION: basic "))
+        self.assertNotIn(token, env["GIT_CONFIG_VALUE_0"])
 
     def test_preflight_accepts_valid_python_and_json(self):
         result = validate_generated_files([
