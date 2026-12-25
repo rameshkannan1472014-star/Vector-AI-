@@ -2388,7 +2388,8 @@ async def list_providers():
 def _youtube_suggestion_query(prompt: str) -> str:
     text = str(prompt or "")
     patterns = [
-        r"(?:suggest|recommend|find|show|search)(?:\s+me)?(?:\s+(?:some|a few|good|best))?\s+(?:youtube\s+)?videos?\s+(?:about|on|for|to learn|that explain)\s+(.+?)(?:[?.!]|$)",
+        r"(?:suggest|recommend|find|show|search|give)(?:\s+me)?(?:\s+(?:some|a few|good|best))?\s+(?:youtube\s+)?videos?\s+(?:about|on|for|to learn|that explain)\s+(.+?)(?:[?.!]|$)",
+        r"(?:i want|i would like|i'd like|looking for|can i get)\s+(?:to watch\s+)?(?:some\s+)?(?:youtube\s+)?videos?\s+(?:about|on|for)\s+(.+?)(?:[?.!]|$)",
         r"(?:youtube\s+)?videos?\s+(?:to learn|for learning)\s+(.+?)(?:[?.!]|$)",
         r"(?:learn|learning)\s+(.+?)\s+(?:through|using)\s+(?:youtube\s+)?videos?(?:[?.!]|$)",
     ]
