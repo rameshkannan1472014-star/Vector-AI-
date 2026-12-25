@@ -1915,7 +1915,7 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
                         branch = info.get("default_branch") or "main"
                         item = _vector_github_api("GET","/repos/"+repo_name+"/contents/"+encoded+"?ref="+urllib.parse.quote(branch,safe=""),github_token)
                         raw = base64.b64decode((item.get("content") or "").encode("ascii"))
-                        result = {"status":"success","repo":repo_name,"path":path,"content":raw.decode("utf-8")[:30000]}
+                        result = {"status":"success","repo":repo_name,"path":path,"content":raw.decode("utf-8")[:6000]}
                     else:
                         folder = str(args.get("path") or "").strip()
                         info = _vector_github_api("GET","/repos/"+repo_name,github_token)
