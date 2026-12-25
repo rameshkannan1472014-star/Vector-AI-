@@ -1114,6 +1114,7 @@ function renderIDEGeneratedPanel(){
     '<div class="ide-section-title">AI-generated changes</div>' +
     '<div class="ide-summary"><b>' + escapeHtml(ideGeneratedMeta.title || 'Proposed code') + '</b><div class="ide-muted">' + escapeHtml(ideGeneratedMeta.summary || '') + '</div><div class="ide-muted">Files: ' + Array.from(ideChangedPaths).map(escapeHtml).join(' · ') + '</div></div>' +
     (errors ? '<div class="ide-diagnostic error">Static checks found ' + errors + ' issue(s). Review before upload.</div>' : '<div class="ide-diagnostic">Basic static checks passed. Full project tests have not been run.</div>') +
+    '<div class="ide-muted">' + (ideGeneratedMeta.knowledge_used ? ('Knowledge database used · ' + Number(ideGeneratedMeta.knowledge_reference_count || 0) + ' references retrieved') : 'No matching approved database references found; Groq used repository context and its own reasoning.') + '</div>' +
     '<div class="ide-muted">' + escapeHtml(ideGeneratedMeta.tests_summary || 'Review automated checks after upload.') + '</div>' +
     '<button class="btn block" onclick="idePublishGeneratedChanges()">Upload reviewed code as pull request</button>';
 }
