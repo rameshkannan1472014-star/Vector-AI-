@@ -1656,9 +1656,9 @@ def _compact_groq_prompt(prompt: str, max_chars: int = GROQ_PROMPT_CHAR_LIMIT) -
 
 
 def _groq_completion_budget(prompt: str, requested: int, system_text: str = SYSTEM_INSTRUCTION) -> int:
-    # Two characters per token is intentionally conservative for mixed code
-    # and prose. Leave 1,500 tokens of headroom below the published 8k TPM cap.
-    estimated_input = (len(system_text) + len(prompt) + 1) // 2
+    # Mixed code can tokenize more densely than prose. Use 1.7 chars/token
+    # and leave 1,500 tokens of headroom below the 8k TPM cap.
+    estimated_input = math.ceil((len(system_text) + len(prompt)) / 1.7)
     available = GROQ_SAFE_REQUEST_TOKEN_BUDGET - estimated_input
     return max(512, min(int(requested or 1200), available))
 
