@@ -285,13 +285,39 @@ def _github_call(token: str, method: str, endpoint: str, payload: dict | None = 
             raw = response.read().decode("utf-8")
             return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as exc:
-        detail = "GitHub rejected the request (HTTP " + str(exc.code) + ")."
+        # Public repositories must remain readable even if an OAuth token lacks
+        # repository scopes or GitHub masks an inaccessible resource as 404.
+        # Retry only safe GET requests without credentials; never use this for writes.
+        if exc.code == 404 and method.upper() == "GET" and endpoint.startswith("/repos/"):
+            anonymous_headers = {
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "Vector-AI",
+                "X-GitHub-Api-Version": "2022-11-28",
+            }
+            anonymous_req = urllib.request.Request(
+                "https://api.github.com" + endpoint,
+                headers=anonymous_headers,
+                method="GET",
+            )
+            try:
+                with urllib.request.urlopen(anonymous_req, timeout=20) as response:
+                    raw = response.read().decode("utf-8")
+                    return json.loads(raw) if raw.strip() else {}
+            except urllib.error.HTTPError as anonymous_exc:
+                if anonymous_exc.code != 404:
+                    raise RuntimeError(
+                        "GitHub read failed for GET " + endpoint
+                        + " (HTTP " + str(anonymous_exc.code) + ")."
+                    ) from anonymous_exc
+        detail = "GitHub rejected " + method.upper() + " " + endpoint + " (HTTP " + str(exc.code) + ")."
         try:
             message = json.loads(exc.read().decode("utf-8", errors="replace")).get("message")
             if message:
                 detail += " " + str(message)[:180]
         except Exception:
             pass
+        if exc.code == 404 and endpoint.startswith("/repos/"):
+            detail += " Check the owner/repository spelling, repository visibility, and GitHub account access."
         raise RuntimeError(detail) from exc
     except Exception as exc:
         raise RuntimeError("GitHub request failed: " + type(exc).__name__) from exc
