@@ -2496,6 +2496,33 @@ If the user asks for a diagram, provide a simple diagram when useful.
             except Exception:
                 logger.exception("Coding knowledge retrieval failed; continuing without RAG.")
 
+        # Search YouTube for a few relevant learning videos and make them available
+        # to both the model and the chat UI. Results stay transient and attributed.
+        _recommended_videos = []
+        _learning_intent = bool(re.search(
+            r"\b(teach me|teach|learn|explain|tutorial|how do i|how to|guide me|"
+            r"show me how|understand|study|course|lesson)\b",
+            request.prompt or "", re.IGNORECASE,
+        ))
+        if _learning_intent and not request.images and not re.search(
+            r"\b(upload|publish|post)\b.{0,80}\byoutube\b|\byoutube\b.{0,80}\b(upload|publish|post)\b",
+            request.prompt or "", re.IGNORECASE | re.DOTALL
+        ):
+            try:
+                from youtube_discovery import search_videos
+                _video_payload = await asyncio.to_thread(
+                    search_videos, request.prompt[:180], 3, "IN"
+                )
+                _recommended_videos = (_video_payload.get("results") or [])[:3]
+                if _recommended_videos:
+                    prompt += (
+                        "\n\nRELEVANT YOUTUBE LEARNING VIDEOS (verified API search results; "
+                        "recommend only these exact results and do not invent details):\n"
+                        + json.dumps(_recommended_videos, ensure_ascii=False)[:7000]
+                    )
+            except Exception as _video_error:
+                logger.info("Optional YouTube chat recommendations unavailable: %s", str(_video_error)[:240])
+
         provider = normalize_provider(
             request.provider
         )
@@ -2766,6 +2793,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
             "response": answer,
             "output": answer,
             "message": answer,
+            "videos": _recommended_videos,
             "provider": answered_by,
             "model": (LAST_GROQ_MODEL["name"] or os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")) if answered_by == "groq" else DEFAULT_MODEL
         }
