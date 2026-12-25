@@ -28,6 +28,9 @@ jobs:
       - name: Compile application and collectors
         run: python -m compileall -q server.py app.py coding_knowledge.py agent_build.py ide_workspace.py collectors/
 
+      - name: Validate served JavaScript syntax
+        run: node --check static/vector-ai-2.v13.js && node --check vector-ai-2.js
+
       - name: Run offline backend tests
         run: python -m unittest discover -s tests -v
 
