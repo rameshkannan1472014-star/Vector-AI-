@@ -2388,15 +2388,15 @@ async def list_providers():
 def _youtube_suggestion_query(prompt: str) -> str:
     text = str(prompt or "")
     patterns = [
-        r"(?:suggest|recommend|find|show|search)(?:\\s+me)?(?:\\s+(?:some|a few|good|best))?\\s+(?:youtube\\s+)?videos?\\s+(?:about|on|for|to learn|that explain)\\s+(.+?)(?:[?.!]|$)",
-        r"(?:youtube\\s+)?videos?\\s+(?:to learn|for learning)\\s+(.+?)(?:[?.!]|$)",
-        r"(?:learn|learning)\\s+(.+?)\\s+(?:through|using)\\s+(?:youtube\\s+)?videos?(?:[?.!]|$)",
+        r"(?:suggest|recommend|find|show|search)(?:\s+me)?(?:\s+(?:some|a few|good|best))?\s+(?:youtube\s+)?videos?\s+(?:about|on|for|to learn|that explain)\s+(.+?)(?:[?.!]|$)",
+        r"(?:youtube\s+)?videos?\s+(?:to learn|for learning)\s+(.+?)(?:[?.!]|$)",
+        r"(?:learn|learning)\s+(.+?)\s+(?:through|using)\s+(?:youtube\s+)?videos?(?:[?.!]|$)",
     ]
     for pattern in patterns:
         match = re.search(pattern, text, re.IGNORECASE | re.DOTALL)
         if match:
-            topic = re.sub(r"\\s+", " ", match.group(1)).strip(" \\t\\n:,-")
-            topic = re.sub(r"^(?:this|the topic of)\\s+", "", topic, flags=re.IGNORECASE)
+            topic = re.sub(r"\s+", " ", match.group(1)).strip(" \t\n:,-")
+            topic = re.sub(r"^(?:this|the topic of)\s+", "", topic, flags=re.IGNORECASE)
             return topic[:160] if len(topic) >= 2 else ""
     return ""
 
