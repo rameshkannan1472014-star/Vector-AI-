@@ -595,6 +595,49 @@ function attachActions(msgEl, index){
   msgEl.appendChild(follow);
 }
 
+function renderVideoRecommendations(container, videos){
+  if (!container || !Array.isArray(videos) || !videos.length) return;
+  const section = document.createElement('section');
+  section.className = 'video-recommendations';
+  const heading = document.createElement('div');
+  heading.className = 'video-recommendations-title';
+  heading.textContent = 'Recommended videos';
+  section.appendChild(heading);
+  videos.slice(0, 3).forEach(video => {
+    const id = String(video.video_id || '');
+    if (!/^[A-Za-z0-9_-]{6,20}$/.test(id)) return;
+    const card = document.createElement('a');
+    card.className = 'video-recommendation';
+    card.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(id);
+    card.target = '_blank';
+    card.rel = 'noopener noreferrer';
+    const imageUrl = String(video.thumbnail_url || '');
+    if (/^https:\\/\\//i.test(imageUrl)) {
+      const image = document.createElement('img');
+      image.src = imageUrl;
+      image.alt = '';
+      image.loading = 'lazy';
+      card.appendChild(image);
+    }
+    const copy = document.createElement('div');
+    copy.className = 'video-recommendation-copy';
+    const title = document.createElement('div');
+    title.className = 'video-recommendation-name';
+    title.textContent = String(video.title || 'YouTube video');
+    const channel = document.createElement('div');
+    channel.className = 'video-recommendation-channel';
+    channel.textContent = String(video.channel_title || 'YouTube');
+    copy.appendChild(title);
+    copy.appendChild(channel);
+    card.appendChild(copy);
+    section.appendChild(card);
+  });
+  if (section.querySelector('.video-recommendation')) container.appendChild(section);
+}
+
+/* ------------------------------------------------------------------ */
+/* thread painting                                                     */
+/* ------------------------------------------------------------------ */
 function paintThread(){
   messagesEl.innerHTML = '';
   const chips = $('suggestions');
@@ -616,6 +659,7 @@ function paintThread(){
       const body = addAI();
       body.innerHTML = plainRender(m.content);
       if (m.files && m.files.length) renderGeneratedFiles(body.parentElement, m.files);
+      if (m.videos && m.videos.length) renderVideoRecommendations(body.parentElement, m.videos);
       attachActions(body.parentElement, i);
     }
   });
@@ -961,6 +1005,7 @@ async function send(){
   const hasImages = attachments.some(a => a.kind === 'image');
   let answer = null;
   let failed = false;
+  let recommendedVideos = [];
   const bodyEl = addAI();
   if (wantsImageFromText(text, attachments)) {
     bodyEl.innerHTML = '<div class="img-placeholder">‘Making the picture…’</div>';
@@ -1014,6 +1059,7 @@ async function send(){
       failed = true;
     } else {
       answer = (data && (data.response || data.output || data.message)) || 'I did not get an answer back.';
+      recommendedVideos = Array.isArray(data && data.videos) ? data.videos.slice(0, 3) : [];
     }
   } catch (e) {
     answer = 'I could not reach the server just now. Check the connection and try again. 🙏';
@@ -1023,11 +1069,12 @@ async function send(){
   const last = turns.length - 1;
   if (!failed){
     const generatedFiles = extractGeneratedFiles(answer, text);
-    turns.push({ role: 'assistant', content: String(answer), files: generatedFiles });
+    turns.push({ role: 'assistant', content: String(answer), files: generatedFiles, videos: recommendedVideos });
     const textEl = document.createElement('div');
     textEl.innerHTML = plainRender(answer);
     bodyEl.parentNode.appendChild(textEl);
     if (generatedFiles.length) renderGeneratedFiles(bodyEl.parentElement, generatedFiles);
+    if (recommendedVideos.length) renderVideoRecommendations(bodyEl.parentElement, recommendedVideos);
   } else {
     bodyEl.innerHTML = plainRender(answer);
   }
