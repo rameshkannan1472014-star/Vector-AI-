@@ -2627,6 +2627,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
             parse_build_spec,
             publish_build_as_pull_request,
             validate_generated_files,
+            wait_for_github_checks,
         )
         if answer is None and is_chat_build_request(request.prompt) and not request.images:
             github_token = _current_request_token.get() or ""
@@ -2732,6 +2733,13 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         build_spec,
                         github_token,
                     )
+                    ci_result = await asyncio.to_thread(
+                        wait_for_github_checks,
+                        selected_repo,
+                        build_result.get("branch") or "",
+                        github_token,
+                        45,
+                    )
                     check_lines = [
                         "- " + item["file"] + ": " + item["check"] + " " + item["status"]
                         for item in validation["checks"]
@@ -2746,7 +2754,10 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         + "Pre-upload checks: " + validation["summary"] + "\n"
                         + "\n".join(check_lines) + "\n"
                         + "Automatic repairs before upload: " + str(repair_attempts) + "\n"
-                        + "Runtime/project tests: not executed on the production server. Review any GitHub Actions checks on the pull request before merging."
+                        + "GitHub CI result: " + str(ci_result.get("status") or "unknown") + " — " + str(ci_result.get("message") or "") + "\n"
+                        + ("GitHub checks: " + ", ".join(ci_result.get("checks") or []) + "\n" if ci_result.get("checks") else "")
+                        + ("A failed CI result means the PR is not ready to merge. " if ci_result.get("status") == "failed" else "")
+                        + "Vector does not execute arbitrary project code on its production server. If the repository has no CI workflow, only the listed pre-upload syntax checks were performed."
                     )
                 provider = "groq"
 
