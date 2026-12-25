@@ -1615,6 +1615,62 @@ def get_groq_model_candidates() -> list[str]:
     return [primary] + [model for model in GROQ_FALLBACK_MODELS if model != primary]
 
 
+# Groq's TPM quota includes both input and requested output tokens. Keep a
+# deliberate margin below the 8k on-demand tier instead of asking the API to
+# accept the entire context and discovering the limit after the request fails.
+GROQ_SAFE_REQUEST_TOKEN_BUDGET = 6500
+GROQ_PROMPT_CHAR_LIMIT = 7000
+
+
+def _compact_groq_prompt(prompt: str, max_chars: int = GROQ_PROMPT_CHAR_LIMIT) -> str:
+    """Trim low-priority context while preserving the latest user message."""
+    value = str(prompt or "")
+    if len(value) <= max_chars:
+        return value
+
+    match = re.search(
+        r"User message:\s*\\n\\s*(.*?)\\n\\s*Answer as Engineer AI\\.",
+        value,
+        re.DOTALL,
+    )
+    if match:
+        user_message = match.group(1).strip()
+        user_limit = max(1200, max_chars - 1800)
+        if len(user_message) > user_limit:
+            head = int(user_limit * 0.78)
+            tail = user_limit - head
+            user_message = user_message[:head] + "\\n\\n[Middle of long user message omitted to fit the model budget.]\\n\\n" + user_message[-tail:]
+        # Keep only a short tail of server context (recent conversation and
+        # retrieved references); the actual current request always comes first.
+        context_tail = value[match.end():][-1400:]
+        return (
+            "User message:\\n\\n" + user_message
+            + "\\n\\nAnswer as Engineer AI.\\n\\n"
+            + "Additional context (trimmed to fit Groq's request budget):\\n"
+            + context_tail
+        )[:max_chars]
+
+    # Fallback for specialist endpoints whose prompt has no chat wrapper.
+    head = int(max_chars * 0.72)
+    return value[:head] + "\\n\\n[Context shortened to fit Groq's request budget.]\\n\\n" + value[-(max_chars-head-70):]
+
+
+def _groq_completion_budget(prompt: str, requested: int, system_text: str = SYSTEM_INSTRUCTION) -> int:
+    # Two characters per token is intentionally conservative for mixed code
+    # and prose. Leave 1,500 tokens of headroom below the published 8k TPM cap.
+    estimated_input = (len(system_text) + len(prompt) + 1) // 2
+    available = GROQ_SAFE_REQUEST_TOKEN_BUDGET - estimated_input
+    return max(512, min(int(requested or 1200), available))
+
+
+def _is_groq_oversize_error(error: Exception) -> bool:
+    message = str(error).lower()
+    return any(marker in message for marker in (
+        "413", "request too large", "tokens per minute", "tpm",
+        "requested tokens", "reduce your message size",
+    ))
+
+
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
@@ -1626,41 +1682,56 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         timeout=45,
         max_retries=0,
     )
+    prompt = _compact_groq_prompt(prompt)
     candidates = get_groq_model_candidates()
     response = None
     last_error = None
+    effective_max_tokens = _groq_completion_budget(prompt, max_tokens)
     for model in candidates:
-        extra = {}
-        if "gpt-oss" in model:
-            extra["extra_body"] = {"reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")}
-            token_limit = {"max_completion_tokens": max_tokens}
-        else:
-            # Llama models on Groq use max_tokens; using the GPT-OSS token
-            # parameter here can produce a 400 Bad Request.
-            token_limit = {"max_tokens": max_tokens}
-        try:
-            response = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": SYSTEM_INSTRUCTION},
-                    {"role": "user", "content": prompt},
-                ],
-                **token_limit,
-                **extra,
-            )
-            LAST_GROQ_MODEL["name"] = model
+        for attempt in range(2):
+            extra = {}
+            if "gpt-oss" in model:
+                extra["extra_body"] = {"reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")}
+                token_limit = {"max_completion_tokens": effective_max_tokens}
+            else:
+                token_limit = {"max_tokens": effective_max_tokens}
+            try:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[
+                        {"role": "system", "content": SYSTEM_INSTRUCTION},
+                        {"role": "user", "content": prompt},
+                    ],
+                    **token_limit,
+                    **extra,
+                )
+                LAST_GROQ_MODEL["name"] = model
+                break
+            except Exception as error:
+                last_error = error
+                text = str(error).lower()
+                if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
+                    raise RuntimeError("Groq is rate-limited right now. Please wait a minute and try again.") from error
+                if _is_groq_oversize_error(error):
+                    if attempt == 0:
+                        prompt = _compact_groq_prompt(prompt, max_chars=4200)
+                        effective_max_tokens = min(effective_max_tokens, 700)
+                        logger.warning("Groq request exceeded its TPM budget; retrying once with compact context and %s output tokens.", effective_max_tokens)
+                        continue
+                    raise RuntimeError(
+                        "This request is still too large for Groq after automatic context reduction. "
+                        "Please split the task into smaller parts; Vector has kept your original message."
+                    ) from error
+                # Only retry other models for model/parameter errors. Repeating
+                # the same oversized payload against another model cannot help.
+                is_bad_request = any(marker in text for marker in ("400", "bad request", "invalid_request_error", "unsupported parameter"))
+                is_model_missing = any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS)
+                if not (is_model_missing or is_bad_request):
+                    raise
+                logger.warning("Groq model %s rejected the request; trying next model: %s", model, error)
+                break
+        if response is not None:
             break
-        except Exception as error:
-            last_error = error
-            text = str(error).lower()
-            if any(marker in text for marker in ("429", "rate limit", "rate_limit", "too many requests")):
-                raise RuntimeError("I am getting too many requests. Please try again in a minute.") from error
-            # Retry model-specific 400/invalid-parameter errors with fallback models.
-            is_bad_request = any(marker in text for marker in ("400", "bad request", "invalid_request_error", "unsupported parameter"))
-            is_model_missing = any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS)
-            if not (is_model_missing or is_bad_request):
-                raise
-            logger.warning("Groq model %s rejected the request; trying next model: %s", model, error)
     if response is None:
         raise last_error or RuntimeError("No Groq model is available.")
     answer = response.choices[0].message.content
@@ -1775,6 +1846,8 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
         {"type":"function","function":{"name":"github_list_files","description":"List files in a repository or folder.","parameters":{"type":"object","properties":{"repo":{"type":"string"},"path":{"type":"string"}},"required":["repo"]}}},
         {"type":"function","function":{"name":"github_create_repo","description":"Create a GitHub repository for the signed-in user.","parameters":{"type":"object","properties":{"name":{"type":"string"},"description":{"type":"string"},"private":{"type":"boolean"}},"required":["name"]}}},
     ]
+    prompt = _compact_groq_prompt(prompt, max_chars=3800)
+    max_tokens = min(max_tokens, 1200)
     messages = [
         {"role":"system","content":SYSTEM_INSTRUCTION + "\nFor GitHub requests, use the provided tools to perform the action. Never claim an operation succeeded unless its tool result says status success. For file upload, list repositories first if only a short repository name is given, then call github_write_file. Use the exact intended repository."},
         {"role":"user","content":prompt},
@@ -2442,7 +2515,7 @@ async def chat(request: ChatRequest, http_request: Request):
             content = item.get("content", "")
             if role in ("user", "assistant") and content:
                 history_lines.append(f"{role.title()}: {content[:HISTORY_CHARS]}")
-        history_context = "\n".join(history_lines)
+        history_context = "\n".join(history_lines)[-3000:]
 
         memory_context = "\n".join(
             f"{key}: {str(value)[:500]}"
@@ -2491,7 +2564,7 @@ USER MEMORY (user-editable; use only when relevant):
 {memory_context or "(No saved user memory.)"}
 
 APP PROJECTS AND SAVED FILES SHARED FOR THIS TURN:
-{request.workspace_context or "(No project/file context was shared.)"}
+{(request.workspace_context or "(No project/file context was shared.)")[:3000]}
 
 Use the conversation context below to resolve references to earlier questions and answers.
 If the current question asks about a previous message, answer using that context.
@@ -2516,7 +2589,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
             try:
                 from coding_knowledge import retrieve_knowledge_context
                 _knowledge_context = await asyncio.to_thread(
-                    retrieve_knowledge_context, request.prompt, 5, 9000
+                    retrieve_knowledge_context, request.prompt, 3, 2500
                 )
                 if _knowledge_context:
                     prompt += "\n\n" + _knowledge_context + (
