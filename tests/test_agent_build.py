@@ -54,21 +54,20 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_preflight_accepts_valid_python_and_json(self):
         result = validate_generated_files([
-            {"path": "app.py", "content": "def add(a, b):\\n    return a + b\\n"},
-            {"path": "settings.json", "content": "{\\"enabled\\": true}"},
+            {"path": "app.py", "content": "def add(a, b):\n    return a + b\n"},
+            {"path": "settings.json", "content": "{\"enabled\": true}"},
         ])
         self.assertTrue(result["passed"])
         self.assertEqual(len(result["errors"]), 0)
 
     def test_preflight_rejects_invalid_python(self):
-        result = validate_generated_files([{"path": "app.py", "content": "def broken(:\\n  pass"}])
+        result = validate_generated_files([{"path": "app.py", "content": "def broken(:\n  pass"}])
         self.assertFalse(result["passed"])
         self.assertIn("app.py", result["errors"][0])
 
     def test_preflight_rejects_invalid_json(self):
         result = validate_generated_files([{"path": "settings.json", "content": "{bad json}"}])
         self.assertFalse(result["passed"])
-
     def test_parses_plain_json(self):
         result = parse_build_spec(json.dumps({
             "title": "Add calculator",
