@@ -1767,8 +1767,61 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
             ) from last_tpm_error
         raise last_error or RuntimeError("No Groq model is available.")
     answer = response.choices[0].message.content
-    if not answer:
-        raise RuntimeError("Groq returned an empty response.")
+    if not isinstance(answer, str) or not answer.strip():
+        # A successful HTTP response can still contain no user-facing text
+        # (for example, a reasoning-only or truncated GPT-OSS completion).
+        # Treat that as an unsuccessful model attempt and try the remaining
+        # configured model candidates instead of ending the chat immediately.
+        first_model = getattr(response, "model", "") or candidates[0]
+        finish_reason = getattr(response.choices[0], "finish_reason", None)
+        logger.warning(
+            "Groq model %s returned HTTP success without message text (finish_reason=%s); trying fallback models.",
+            first_model,
+            finish_reason or "unknown",
+        )
+        fallback_prompt = _compact_groq_prompt(prompt, max_chars=3500)
+        fallback_tokens = min(max(effective_max_tokens, 256), 768)
+        for fallback_model in candidates:
+            if fallback_model == first_model:
+                continue
+            fallback_extra = {}
+            fallback_limit = {"max_tokens": fallback_tokens}
+            if "gpt-oss" in fallback_model:
+                fallback_extra["extra_body"] = {
+                    "reasoning_effort": os.getenv("GROQ_REASONING_EFFORT", "low")
+                }
+                fallback_limit = {"max_completion_tokens": fallback_tokens}
+            try:
+                fallback_response = client.chat.completions.create(
+                    model=fallback_model,
+                    messages=[
+                        {"role": "system", "content": SYSTEM_INSTRUCTION},
+                        {"role": "user", "content": fallback_prompt},
+                    ],
+                    **fallback_limit,
+                    **fallback_extra,
+                )
+                fallback_answer = fallback_response.choices[0].message.content
+                if isinstance(fallback_answer, str) and fallback_answer.strip():
+                    LAST_GROQ_MODEL["name"] = fallback_model
+                    logger.info("Groq empty-response recovery succeeded with fallback model %s.", fallback_model)
+                    return fallback_answer.strip()
+                fallback_finish = getattr(fallback_response.choices[0], "finish_reason", None)
+                logger.warning(
+                    "Groq fallback model %s also returned no message text (finish_reason=%s).",
+                    fallback_model,
+                    fallback_finish or "unknown",
+                )
+            except Exception as fallback_error:
+                logger.warning(
+                    "Groq empty-response fallback failed on %s: %s",
+                    fallback_model,
+                    str(fallback_error)[:240],
+                )
+        raise RuntimeError(
+            "Groq accepted the request but returned no message text from the available models. "
+            "Please retry with a shorter prompt; if it repeats, check the Groq model quota/status."
+        )
     return answer.strip()
 
 
