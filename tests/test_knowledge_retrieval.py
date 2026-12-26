@@ -123,6 +123,23 @@ class KnowledgeRetrievalTests(unittest.TestCase):
         self.assertTrue(all(0 < len(chunk) <= 500 for chunk in chunks))
         self.assertIn("FastAPI dependency injection", " ".join(chunks))
 
+    def test_brain_schema_creates_all_keyless_knowledge_tables(self):
+        connection = FakeConnection()
+        coding_knowledge._ensure_brain_schema(connection)
+        sql = "\\n".join(statement for statement, _ in connection.statements)
+        for table in (
+            "knowledge_sources",
+            "programming_concepts",
+            "code_examples",
+            "error_solutions",
+            "knowledge_relationships",
+            "project_memory",
+            "learning_feedback",
+        ):
+            self.assertIn("CREATE TABLE IF NOT EXISTS " + table, sql)
+        self.assertIn("verification_status", sql)
+        self.assertIn("approval_status", sql)
+
     def test_embedding_is_disabled_without_provider_key(self):
         with patch.dict("os.environ", {}, clear=True):
             self.assertIsNone(coding_knowledge._embedding_config())
