@@ -2981,13 +2981,13 @@ If the user asks for a diagram, provide a simple diagram when useful.
         # formulate the answer. This avoids a slow Gemini function-call roundtrip
         # for the common "show/list my repositories" request.
         repo_list_request = bool(
-            re.search(r"\b(github|git\s*hub|my\s+repos?|repositories|repo list)\b", request.prompt, re.IGNORECASE)
+            re.search(r"\b(github|git\s*hub|my\s+repos?|repositor(?:y|ies|ys)|repos?|repo list)\b", request.prompt, re.IGNORECASE)
             and re.search(
                 r"\b(list|show|what\s+(?:are|is)|which|display|browse|how\s+many|count|number\s+of)\b",
                 request.prompt,
                 re.IGNORECASE,
             )
-            and re.search(r"\b(repo|repository|repositories)\b", request.prompt, re.IGNORECASE)
+            and re.search(r"\b(repo|repositor(?:y|ies|ys))\b", request.prompt, re.IGNORECASE)
         )
         if answer is None and repo_list_request and not request.images:
             github_token = _current_request_token.get() or ""
