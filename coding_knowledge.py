@@ -94,8 +94,18 @@ def knowledge_status():
         with _connect() as conn:
             _ensure_schema(conn)
             count = conn.execute("SELECT COUNT(*) AS total FROM knowledge_documents").fetchone()["total"]
+            today_count = conn.execute("""
+                SELECT COUNT(*) AS total FROM knowledge_documents
+                WHERE created_at >= (date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')
+            """).fetchone()["total"]
             activity_count = conn.execute("SELECT COUNT(*) AS total FROM github_activity_index").fetchone()["total"]
-        return {"configured": True, "database": "connected", "documents": count, "github_activity_items": activity_count}
+        return {
+            "configured": True,
+            "database": "connected",
+            "documents": count,
+            "documents_added_today_utc": today_count,
+            "github_activity_items": activity_count,
+        }
     except HTTPException:
         raise
     except Exception as exc:
@@ -263,6 +273,89 @@ def search_knowledge(q: str = Query(min_length=2, max_length=300), limit: int = 
         raise
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Knowledge search is unavailable.") from exc
+
+
+
+def answer_from_knowledge(query: str, limit: int = 2) -> Optional[str]:
+    """Return a grounded, attributed answer only when stored documents strongly match.
+
+    This path does not call an LLM or any external API. Low-confidence matches
+    return None so the normal model path can handle the question.
+    """
+    import re
+
+    stop_words = {
+        "what", "when", "where", "which", "who", "whom", "whose", "why",
+        "how", "does", "do", "did", "is", "are", "was", "were", "the",
+        "a", "an", "and", "or", "of", "to", "for", "in", "on", "with",
+        "about", "explain", "define", "tell", "me", "please", "can", "could",
+        "would", "should", "i", "we", "you", "it", "use", "using",
+    }
+    terms = list(dict.fromkeys(
+        token.lower() for token in re.findall(r"[A-Za-z0-9_+#.-]{2,}", query or "")
+        if token.lower() not in stop_words
+    ))[:10]
+    if not terms:
+        return None
+
+    clauses = []
+    params = [query or ""]
+    for term in terms:
+        pattern = f"%{term}%"
+        clauses.append("(title ILIKE %s OR content ILIKE %s OR topic ILIKE %s OR language ILIKE %s OR framework ILIKE %s)")
+        params.extend([pattern] * 5)
+    params.append(12)
+    sql = """
+        SELECT id, source_type, title, url, content, language, framework,
+               topic, license_name
+        FROM knowledge_documents
+        WHERE permission_status='approved' AND (""" + " OR ".join(clauses) + """)
+        ORDER BY ts_rank_cd(
+            to_tsvector('simple', concat_ws(' ', title, framework, topic, language, content)),
+            plainto_tsquery('simple', %s)
+        ) DESC, updated_at DESC
+        LIMIT %s
+    """
+    try:
+        with _connect() as conn:
+            rows = conn.execute(sql, params).fetchall()
+    except Exception:
+        return None
+    if not rows:
+        return None
+
+    ranked = []
+    for row in rows:
+        title = str(row.get("title") or "")
+        content = str(row.get("content") or "")
+        corpus = " ".join(str(row.get(key) or "") for key in (
+            "title", "content", "topic", "language", "framework"
+        )).lower()
+        hits = [term for term in terms if term in corpus]
+        title_hits = [term for term in terms if term in title.lower()]
+        score = len(hits) / max(1, len(terms))
+        # A single distinctive term is accepted only when it appears in the title.
+        confident = score >= 0.60 and (len(hits) >= 2 or bool(title_hits))
+        if confident:
+            ranked.append((score + (0.15 if title_hits else 0), row))
+
+    if not ranked:
+        return None
+    ranked.sort(key=lambda item: item[0], reverse=True)
+
+    output = ["**From Vector's knowledge database** (no external AI request was needed):"]
+    for _, row in ranked[:max(1, min(int(limit), 3))]:
+        excerpt = str(row.get("content") or "").strip()
+        if len(excerpt) > 1400:
+            excerpt = excerpt[:1400].rsplit(" ", 1)[0] + "…"
+        output.append(
+            "\n**" + str(row.get("title") or "Untitled reference") + "**\n"
+            + excerpt
+            + "\nSource: " + str(row.get("url") or "URL unavailable")
+            + " · License: " + str(row.get("license_name") or "unspecified")
+        )
+    output.append("\nThese are sourced excerpts, not a newly generated explanation. Ask a follow-up if you want the AI to explain or apply them.")
+    return "\n".join(output)
 
 
 def retrieve_knowledge_context(query: str, limit: int = 5, max_chars: int = 9000) -> str:
