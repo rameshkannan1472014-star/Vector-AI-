@@ -60,7 +60,7 @@ def _extract_code_blocks(content: str):
     pattern = re.compile(r"```([a-zA-Z0-9_+#.-]*)\s*\n(.*?)\n```", re.S)
     for match in pattern.finditer(content or ""):
         code = match.group(2).strip()
-        if len(code) >= 35 and len(code) <= 12000:
+        if len(code) >= 20 and len(code) <= 12000:
             yield (match.group(1).strip().lower(), code)
 
 def _extract_error_sections(content: str):
