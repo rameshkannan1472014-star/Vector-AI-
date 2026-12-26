@@ -104,16 +104,6 @@ def _split_into_chunks(content: str, chunk_chars: int = 1200, overlap: int = 160
 
 def _ensure_vector_schema(conn) -> bool:
     """Enable pgvector without breaking the existing lexical knowledge store."""
-    enabled = False
-    conn.execute("SAVEPOINT vector_extension_setup")
-    try:
-        conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-        enabled = True
-        conn.execute("RELEASE SAVEPOINT vector_extension_setup")
-    except Exception:
-        conn.execute("ROLLBACK TO SAVEPOINT vector_extension_setup")
-        conn.execute("RELEASE SAVEPOINT vector_extension_setup")
-
     conn.execute("""
         CREATE TABLE IF NOT EXISTS code_chunks (
             id BIGSERIAL PRIMARY KEY,
@@ -126,13 +116,31 @@ def _ensure_vector_schema(conn) -> bool:
             UNIQUE(document_id, chunk_index)
         )
     """)
-    if enabled:
+    enabled = False
+    conn.execute("SAVEPOINT vector_extension_setup")
+    try:
+        conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         conn.execute("ALTER TABLE code_chunks ADD COLUMN IF NOT EXISTS embedding vector(1536)")
-        conn.execute("""
-            CREATE INDEX IF NOT EXISTS idx_code_chunks_embedding_hnsw
-            ON code_chunks USING hnsw (embedding vector_cosine_ops)
-            WHERE embedding IS NOT NULL
-        """)
+        conn.execute("RELEASE SAVEPOINT vector_extension_setup")
+        enabled = True
+    except Exception:
+        conn.execute("ROLLBACK TO SAVEPOINT vector_extension_setup")
+        conn.execute("RELEASE SAVEPOINT vector_extension_setup")
+
+    if enabled:
+        conn.execute("SAVEPOINT vector_index_setup")
+        try:
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_code_chunks_embedding_hnsw
+                ON code_chunks USING hnsw (embedding vector_cosine_ops)
+                WHERE embedding IS NOT NULL
+            """)
+            conn.execute("RELEASE SAVEPOINT vector_index_setup")
+        except Exception:
+            # Semantic search can still work with a sequential scan if HNSW
+            # indexing is unavailable on the hosted PostgreSQL plan.
+            conn.execute("ROLLBACK TO SAVEPOINT vector_index_setup")
+            conn.execute("RELEASE SAVEPOINT vector_index_setup")
     conn.execute("""
         CREATE INDEX IF NOT EXISTS idx_code_chunks_document
         ON code_chunks (document_id, chunk_index)
@@ -140,10 +148,10 @@ def _ensure_vector_schema(conn) -> bool:
     return enabled
 
 
-def _replace_document_chunks(conn, document_id: int, title: str, url: str, content: str):
+def _replace_document_chunks(conn, document_id: int, title: str, url: str, content: str, store_embeddings: bool = True):
     conn.execute("DELETE FROM code_chunks WHERE document_id=%s", (document_id,))
     for index, chunk in enumerate(_split_into_chunks(content)):
-        embedding = _embedding_for_text(chunk)
+        embedding = _embedding_for_text(chunk) if store_embeddings else None
         if embedding is not None:
             conn.execute("""
                 INSERT INTO code_chunks
@@ -246,7 +254,8 @@ def _ensure_schema(conn) -> None:
         CREATE INDEX IF NOT EXISTS idx_github_activity_repository
         ON github_activity_index (repository, updated_at_source DESC)
     """)
-    _ensure_vector_schema(conn)
+    vector_enabled = _ensure_vector_schema(conn)
+    return vector_enabled
 
 
 class KnowledgeDocument(BaseModel):
@@ -309,7 +318,7 @@ def ingest_document(
         raise HTTPException(status_code=422, detail="A valid HTTP(S) source URL is required.")
     try:
         with _connect() as conn:
-            _ensure_schema(conn)
+            vector_enabled = _ensure_schema(conn)
             row = conn.execute("""
                 INSERT INTO knowledge_documents
                     (source_type, title, url, content, language, framework, topic,
@@ -332,7 +341,8 @@ def ingest_document(
                 document.license_name, document.content_hash
             )).fetchone()
             _replace_document_chunks(
-                conn, row["id"], document.title, document.url, document.content
+                conn, row["id"], document.title, document.url, document.content,
+                store_embeddings=vector_enabled,
             )
         return {"saved": True, "document_id": row["id"]}
     except Exception as exc:
