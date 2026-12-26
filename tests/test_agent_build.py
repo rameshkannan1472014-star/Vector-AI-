@@ -2,7 +2,7 @@
 import json
 import unittest
 
-from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment
+from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -69,6 +69,17 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_does_not_route_build_without_an_explicit_repository(self):
         self.assertFalse(is_chat_build_request("Build a calculator web app"))
+
+    def test_parses_git_tree_blob_shas(self):
+        output = (
+            "100644 blob abc123\tREADME.md\n"
+            "100644 blob def456\ttest/html.test.js\n"
+            "040000 tree 987654\tsrc\n"
+        )
+        self.assertEqual(
+            _parse_git_tree_blob_shas(output),
+            {"README.md": "abc123", "test/html.test.js": "def456"},
+        )
 
     def test_git_fallback_uses_auth_header_without_embedding_token_in_url(self):
         token = "test-token-not-real"

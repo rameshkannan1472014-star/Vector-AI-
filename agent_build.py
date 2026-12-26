@@ -267,6 +267,53 @@ def _read_repository_context_via_git(repository: str, max_files: int, max_chars:
             raise RuntimeError("Public Git repository fallback failed: " + detail) from exc
 
 
+
+def _parse_git_tree_blob_shas(output: str) -> dict[str, str]:
+    """Parse git ls-tree output into repository path -> blob SHA mappings."""
+    result: dict[str, str] = {}
+    for line in (output or "").splitlines():
+        try:
+            metadata, path = line.split("\t", 1)
+            fields = metadata.split()
+            if len(fields) >= 3 and fields[1] == "blob":
+                result[path] = fields[2]
+        except ValueError:
+            continue
+    return result
+
+
+def _read_repository_blob_shas_via_git(
+    repository: str, branch: str, token: str
+) -> dict[str, str]:
+    """Read file blob SHAs through authenticated Git when REST GET is rate-limited."""
+    repository = _normalize_repository_name(repository)
+    if not repository or not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch or "") or ".." in branch:
+        raise ValueError("Repository or branch is invalid for Git fallback.")
+    git = shutil.which("git")
+    if not git:
+        raise RuntimeError("GitHub REST file reads are rate-limited and Git is unavailable for authenticated fallback.")
+    with tempfile.TemporaryDirectory(prefix="vector-blob-index-") as temp_dir:
+        repo_dir = os.path.join(temp_dir, "repo")
+        clone_url = "https://github.com/" + repository + ".git"
+        try:
+            subprocess.run(
+                [git, "clone", "--depth", "1", "--filter=blob:none", "--no-tags",
+                 "--no-checkout", "--branch", branch, clone_url, repo_dir],
+                capture_output=True, text=True, timeout=90, check=True,
+                env=_git_auth_environment(token),
+            )
+            listing = subprocess.run(
+                [git, "-C", repo_dir, "ls-tree", "-r", "HEAD"],
+                capture_output=True, text=True, timeout=20, check=True,
+            )
+            return _parse_git_tree_blob_shas(listing.stdout)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("Authenticated Git fallback timed out while indexing branch files.") from exc
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or exc.stdout or "Git tree lookup failed").strip()[:220]
+            raise RuntimeError("Authenticated Git fallback could not index branch files: " + detail) from exc
+
+
 def read_repository_context(token: str, repository: str, max_files: int = 8, max_chars: int = 36000) -> dict[str, Any]:
     """Read a small, safe source snapshot from the named repository for coding context."""
     repository = _normalize_repository_name(repository)
@@ -570,6 +617,7 @@ def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[
     _github_call(token, "POST", "/repos/" + repository + "/git/refs", {
         "ref": "refs/heads/" + branch, "sha": base_sha
     })
+    branch_blob_shas: dict[str, str] | None = None
     for item in spec["files"]:
         path = urllib.parse.quote(item["path"], safe="/")
         endpoint = "/repos/" + repository + "/contents/" + path
@@ -578,7 +626,20 @@ def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[
             existing = _github_call(token, "GET", endpoint + "?ref=" + urllib.parse.quote(branch, safe=""))
             existing_sha = existing.get("sha")
         except RuntimeError as exc:
-            if "HTTP 404" not in str(exc):
+            error_text = str(exc).lower()
+            if "http 404" in error_text:
+                pass
+            elif "http 403" in error_text and "rate limit" in error_text:
+                # GitHub's unauthenticated/shared-IP REST quota can be exhausted
+                # even when the session can still create branches and write files.
+                # Index the branch once through authenticated Git instead of
+                # issuing one Contents API GET per generated file.
+                if branch_blob_shas is None:
+                    branch_blob_shas = _read_repository_blob_shas_via_git(
+                        repository, branch, token
+                    )
+                existing_sha = branch_blob_shas.get(item["path"])
+            else:
                 raise
         payload = {
             "message": ("Vector AI: update " if existing_sha else "Vector AI: add ") + item["path"],
