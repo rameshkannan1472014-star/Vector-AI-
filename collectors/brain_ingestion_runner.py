@@ -33,7 +33,7 @@ def post_batch(after_id: int) -> dict:
     )
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(request, timeout=90) as response:
+            with urllib.request.urlopen(request, timeout=180) as response:
                 payload = json.loads(response.read().decode("utf-8"))
                 if not isinstance(payload, dict) or payload.get("ok") is not True:
                     raise RuntimeError("Brain ingestion returned an unexpected response.")

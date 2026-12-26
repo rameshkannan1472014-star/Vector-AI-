@@ -81,6 +81,6 @@ jobs:
         env:
           VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
           VECTOR_BRAIN_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/brain/ingest-existing
-          VECTOR_BRAIN_BATCH_SIZE: "50"
-          VECTOR_BRAIN_MAX_BATCHES: "100"
+          VECTOR_BRAIN_BATCH_SIZE: "5"
+          VECTOR_BRAIN_MAX_BATCHES: "500"
         run: python collectors/brain_ingestion_runner.py
