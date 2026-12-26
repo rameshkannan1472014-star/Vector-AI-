@@ -2782,6 +2782,26 @@ If the user asks for a diagram, provide a simple diagram when useful.
         if answer is None and not request.images:
             answer = solve_simple_arithmetic(request.prompt)
 
+        # Serve high-confidence factual coding questions directly from the
+        # approved knowledge store. This avoids consuming model quota for
+        # questions already answered by a stored, attributed reference.
+        _database_question = bool(
+            re.search(r"\\b(what|how|why|explain|define|difference|describe|tell me about)\\b", request.prompt or "", re.I)
+            and re.search(r"\\b(code|coding|programming|python|javascript|typescript|html|css|sql|"
+                          r"react|node|fastapi|api|database|framework|library|algorithm|git)\\b",
+                          request.prompt or "", re.I)
+            and not re.search(r"\\b(write|create|build|implement|fix|debug|generate|upload|edit|modify|deploy|test|run)\\b",
+                              request.prompt or "", re.I)
+        )
+        if answer is None and _database_question and not request.images:
+            try:
+                from coding_knowledge import answer_from_knowledge
+                answer = await asyncio.to_thread(answer_from_knowledge, request.prompt)
+                if answer:
+                    provider = "vector-knowledge"
+            except Exception:
+                logger.exception("Database-first answer failed; continuing to model fallback.")
+
         # Read-only YouTube channel lookup for natural-language channel requests.
         # This runs only when the user asks about their own connected channel.
         _youtube_channel_request = bool(re.search(
@@ -3046,12 +3066,12 @@ If the user asks for a diagram, provide a simple diagram when useful.
 
         # Ordinary chat, GitHub and coding requests go to Groq when it is the
         # primary provider and a key exists. Images and live-search questions use Gemini.
-        answered_by = "groq" if (
+        answered_by = "vector-knowledge" if provider == "vector-knowledge" else ("groq" if (
             PRIMARY_CHAT_PROVIDER == "groq"
             and os.getenv("GROQ_API_KEY", "").strip()
             and not getattr(request, "images", None)
             and not (ENABLE_LIVE_SEARCH and looks_like_live_search(request.prompt))
-        ) else "gemini"
+        ) else "gemini")
 
         _video_suggestions = None
         _video_query = _youtube_suggestion_query(request.prompt)
