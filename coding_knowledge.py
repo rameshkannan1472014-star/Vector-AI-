@@ -304,6 +304,59 @@ def knowledge_status():
         raise HTTPException(status_code=503, detail="Knowledge database connection failed.") from exc
 
 
+@router.post("/embeddings/backfill")
+def backfill_embeddings(
+    limit: int = Query(default=20, ge=1, le=50),
+    x_vector_collector_key: str = Header(default="", alias="X-Vector-Collector-Key"),
+):
+    """Embed previously collected chunks in small, authenticated batches."""
+    expected = os.getenv("VECTOR_COLLECTOR_KEY", "").strip()
+    if not expected or not secrets.compare_digest(x_vector_collector_key, expected):
+        raise HTTPException(status_code=401, detail="Collector authentication failed.")
+    if not _embedding_config():
+        raise HTTPException(
+            status_code=503,
+            detail="Configure VECTOR_EMBEDDING_API_KEY and an OpenAI-compatible embeddings endpoint first.",
+        )
+    processed = 0
+    try:
+        with _connect() as conn:
+            _ensure_schema(conn)
+            enabled = conn.execute(
+                "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AS enabled"
+            ).fetchone()["enabled"]
+            if not enabled:
+                raise HTTPException(status_code=503, detail="The PostgreSQL vector extension is unavailable.")
+            rows = conn.execute("""
+                SELECT id, chunk_text FROM code_chunks
+                WHERE embedding IS NULL
+                ORDER BY id
+                LIMIT %s
+            """, (limit,)).fetchall()
+            for row in rows:
+                embedding = _embedding_for_text(row["chunk_text"])
+                if embedding is None:
+                    break
+                literal = "[" + ",".join(str(value) for value in embedding) + "]"
+                conn.execute(
+                    "UPDATE code_chunks SET embedding=%s::vector WHERE id=%s",
+                    (literal, row["id"]),
+                )
+                processed += 1
+            remaining = conn.execute(
+                "SELECT COUNT(*) AS total FROM code_chunks WHERE embedding IS NULL"
+            ).fetchone()["total"]
+        return {
+            "processed": processed,
+            "remaining": remaining,
+            "complete": remaining == 0,
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Embedding backfill could not be completed.") from exc
+
+
 @router.post("/ingest")
 def ingest_document(
     document: KnowledgeDocument,
