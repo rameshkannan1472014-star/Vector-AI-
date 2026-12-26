@@ -61,9 +61,9 @@ jobs:
         env:
           STACKEXCHANGE_KEY: ${{ secrets.STACKEXCHANGE_KEY }}
           STACKEXCHANGE_SITE: stackoverflow
-          STACKEXCHANGE_MAX_QUESTIONS: "20"
+          STACKEXCHANGE_MAX_QUESTIONS: "50"
           STACKEXCHANGE_MAX_ANSWERS: "3"
-          STACKEXCHANGE_TAGS: python;fastapi;django;flask;reactjs;node.js;postgresql;api
+          STACKEXCHANGE_TAGS: python;fastapi;django;flask;reactjs;node.js;postgresql;api;sqlite;sqlalchemy;database;security;authentication;authorization;docker;kubernetes;pytest;testing;html;css;javascript;typescript
           VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
           VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
         run: python collectors/stackexchange_collector.py
