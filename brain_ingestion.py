@@ -89,7 +89,7 @@ def _candidate_concepts(doc):
                 found.append((term, "topic" if key == "topic" else key, f"Reference material about {value}"))
     return found[:16]
 
-def ingest_existing_documents(limit: int = 50):
+def ingest_existing_documents(limit: int = 50, after_id: int = 0):
     """Idempotently enrich a bounded page of approved source documents."""
     stats = {"documents_scanned": 0, "sources_upserted": 0, "concepts_upserted": 0,
              "examples_upserted": 0, "errors_upserted": 0, "relationships_upserted": 0}
