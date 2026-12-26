@@ -273,7 +273,7 @@ def _parse_git_tree_blob_shas(output: str) -> dict[str, str]:
     result: dict[str, str] = {}
     for line in (output or "").splitlines():
         try:
-            metadata, path = line.split("\\t", 1)
+            metadata, path = line.split("\t", 1)
             fields = metadata.split()
             if len(fields) >= 3 and fields[1] == "blob":
                 result[path] = fields[2]
