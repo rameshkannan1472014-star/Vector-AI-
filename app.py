@@ -13,7 +13,7 @@ github_auth.install(app, APP_TITLE)
 from coding_knowledge import router as coding_knowledge_router
 app.include_router(coding_knowledge_router)
 
-from youtube_discovery import router as youtube_discovery_router
+from brain_ingestion import router as brain_ingestion_router\napp.include_router(brain_ingestion_router)\n\nfrom youtube_discovery import router as youtube_discovery_router
 app.include_router(youtube_discovery_router)
 
 __all__ = ['app']
