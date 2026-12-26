@@ -108,6 +108,20 @@ class AgentBuildSpecTests(unittest.TestCase):
         result = parse_build_spec(raw)
         self.assertEqual(result["files"][0]["path"], "main.py")
 
+    def test_parses_json_after_preamble_with_braces(self):
+        raw = 'Here is the result format: {"example": true}\nActual build:\n{"files":[{"path":"main.py","content":"print(1)"}]}'
+        result = parse_build_spec(raw)
+        self.assertEqual(result["files"][0]["path"], "main.py")
+
+    def test_parses_json_with_braces_inside_file_content(self):
+        raw = json.dumps({"files":[{"path":"main.py","content":"data = {'x': 1}"}]})
+        result = parse_build_spec(raw)
+        self.assertEqual(result["files"][0]["content"], "data = {'x': 1}")
+
+    def test_reports_truncated_json_without_uploading(self):
+        with self.assertRaisesRegex(ValueError, "incomplete or invalid JSON"):
+            parse_build_spec('{"files":[{"path":"main.py","content":"print(1)"')
+
     def test_rejects_path_traversal(self):
         with self.assertRaisesRegex(ValueError, "unsafe"):
             parse_build_spec(json.dumps({"files":[{"path":"../secret.txt","content":"x"}]}))
