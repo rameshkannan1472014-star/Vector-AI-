@@ -1696,7 +1696,9 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         timeout=45,
         max_retries=0,
     )
-    requested_output = min(int(max_tokens or 1200), 1200)
+    # Build responses need room for complete files; dynamic budgeting below still
+    # reserves input tokens under the conservative Groq request budget.
+    requested_output = min(int(max_tokens or 2800), 2800)
     prompt_char_budget = max(
         1200,
         min(
