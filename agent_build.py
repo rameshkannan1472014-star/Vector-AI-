@@ -348,15 +348,26 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
         if lines and lines[-1].strip() == fence:
             lines = lines[:-1]
         text = "\n".join(lines).strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        raise ValueError("The coding model did not return a JSON build specification.")
-    try:
-        spec = json.loads(text[start:end + 1])
-    except json.JSONDecodeError as exc:
-        raise ValueError("The coding model returned invalid JSON; no repository changes were made.") from exc
-    if not isinstance(spec, dict):
-        raise ValueError("Build specification must be a JSON object.")
+    # Model responses may contain a short preamble, Markdown fences, or
+    # JSON examples before the actual build object. Decode candidate objects
+    # one at a time instead of assuming the first/last braces enclose the JSON.
+    decoder = json.JSONDecoder()
+    spec = None
+    for start, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            candidate, _end = decoder.raw_decode(text[start:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(candidate, dict) and isinstance(candidate.get("files"), list):
+            spec = candidate
+            break
+    if spec is None:
+        raise ValueError(
+            "The coding model returned an incomplete or invalid JSON build specification; "
+            "no repository changes were made. This can happen when the response is cut off."
+        )
     files = spec.get("files")
     if not isinstance(files, list) or not files:
         raise ValueError("The coding model did not provide any files.")
