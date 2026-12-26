@@ -148,6 +148,151 @@ def _ensure_vector_schema(conn) -> bool:
     return enabled
 
 
+def _ensure_brain_schema(conn) -> None:
+    """Create Vector's additive, keyless structured knowledge tables.
+
+    All tables are relational PostgreSQL tables; retrieval can use ordinary
+    SQL indexes and full-text search without an external embeddings service.
+    """
+    statements = [
+        """
+        CREATE TABLE IF NOT EXISTS knowledge_sources (
+            id BIGSERIAL PRIMARY KEY,
+            source_type TEXT NOT NULL,
+            source_name TEXT NOT NULL,
+            base_url TEXT NOT NULL,
+            license_name TEXT NOT NULL,
+            license_url TEXT,
+            permission_status TEXT NOT NULL DEFAULT 'approved'
+                CHECK (permission_status IN ('approved', 'review', 'blocked')),
+            last_fetched_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (source_type, base_url)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS programming_concepts (
+            id BIGSERIAL PRIMARY KEY,
+            slug TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL,
+            description TEXT NOT NULL,
+            language TEXT,
+            framework TEXT,
+            difficulty TEXT NOT NULL DEFAULT 'unspecified'
+                CHECK (difficulty IN ('beginner', 'intermediate', 'advanced', 'unspecified')),
+            parent_concept_id BIGINT REFERENCES programming_concepts(id) ON DELETE SET NULL,
+            source_document_id BIGINT REFERENCES knowledge_documents(id) ON DELETE SET NULL,
+            source_url TEXT,
+            verification_status TEXT NOT NULL DEFAULT 'unverified'
+                CHECK (verification_status IN ('unverified', 'verified', 'needs_review', 'retired')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS code_examples (
+            id BIGSERIAL PRIMARY KEY,
+            title TEXT NOT NULL,
+            language TEXT NOT NULL,
+            framework TEXT,
+            topic TEXT NOT NULL,
+            code TEXT NOT NULL,
+            explanation TEXT,
+            source_document_id BIGINT REFERENCES knowledge_documents(id) ON DELETE SET NULL,
+            source_url TEXT,
+            license_name TEXT NOT NULL,
+            verification_status TEXT NOT NULL DEFAULT 'unverified'
+                CHECK (verification_status IN ('unverified', 'passed', 'failed', 'needs_review')),
+            test_notes TEXT,
+            content_hash TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (content_hash)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS error_solutions (
+            id BIGSERIAL PRIMARY KEY,
+            fingerprint TEXT NOT NULL UNIQUE,
+            error_name TEXT NOT NULL,
+            language TEXT,
+            framework TEXT,
+            error_message TEXT NOT NULL,
+            cause TEXT NOT NULL,
+            solution TEXT NOT NULL,
+            source_document_id BIGINT REFERENCES knowledge_documents(id) ON DELETE SET NULL,
+            source_url TEXT,
+            verification_status TEXT NOT NULL DEFAULT 'unverified'
+                CHECK (verification_status IN ('unverified', 'verified', 'needs_review', 'rejected')),
+            verification_notes TEXT,
+            occurrence_count BIGINT NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS knowledge_relationships (
+            id BIGSERIAL PRIMARY KEY,
+            from_concept_id BIGINT NOT NULL REFERENCES programming_concepts(id) ON DELETE CASCADE,
+            to_concept_id BIGINT NOT NULL REFERENCES programming_concepts(id) ON DELETE CASCADE,
+            relationship_type TEXT NOT NULL,
+            weight NUMERIC(5,4) NOT NULL DEFAULT 1.0 CHECK (weight >= 0 AND weight <= 1),
+            source_document_id BIGINT REFERENCES knowledge_documents(id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            UNIQUE (from_concept_id, to_concept_id, relationship_type),
+            CHECK (from_concept_id <> to_concept_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS project_memory (
+            id BIGSERIAL PRIMARY KEY,
+            project_key TEXT NOT NULL,
+            repository TEXT,
+            memory_type TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+            status TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('active', 'archived', 'superseded')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS learning_feedback (
+            id BIGSERIAL PRIMARY KEY,
+            subject_type TEXT NOT NULL,
+            subject_id BIGINT,
+            outcome TEXT NOT NULL
+                CHECK (outcome IN ('passed', 'failed', 'corrected', 'useful', 'not_useful')),
+            feedback TEXT NOT NULL,
+            test_output TEXT,
+            project_key TEXT,
+            approval_status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (approval_status IN ('pending', 'approved', 'rejected')),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_sources_permission ON knowledge_sources (permission_status, source_type)",
+        "CREATE INDEX IF NOT EXISTS idx_concepts_category ON programming_concepts (category, language, framework)",
+        "CREATE INDEX IF NOT EXISTS idx_concepts_parent ON programming_concepts (parent_concept_id)",
+        "CREATE INDEX IF NOT EXISTS idx_examples_topic ON code_examples (language, framework, topic)",
+        "CREATE INDEX IF NOT EXISTS idx_examples_verified ON code_examples (verification_status, language)",
+        "CREATE INDEX IF NOT EXISTS idx_errors_fingerprint ON error_solutions (fingerprint)",
+        "CREATE INDEX IF NOT EXISTS idx_errors_lookup ON error_solutions (language, framework, error_name)",
+        "CREATE INDEX IF NOT EXISTS idx_relationships_from ON knowledge_relationships (from_concept_id, relationship_type)",
+        "CREATE INDEX IF NOT EXISTS idx_relationships_to ON knowledge_relationships (to_concept_id, relationship_type)",
+        "CREATE INDEX IF NOT EXISTS idx_project_memory_lookup ON project_memory (project_key, status, updated_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_project_memory_repo ON project_memory (repository, updated_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_learning_feedback_review ON learning_feedback (approval_status, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_learning_feedback_subject ON learning_feedback (subject_type, subject_id)",
+    ]
+    for statement in statements:
+        conn.execute(statement)
+
+
 def _replace_document_chunks(conn, document_id: int, title: str, url: str, content: str, store_embeddings: bool = True):
     conn.execute("DELETE FROM code_chunks WHERE document_id=%s", (document_id,))
     for index, chunk in enumerate(_split_into_chunks(content)):
@@ -255,6 +400,7 @@ def _ensure_schema(conn) -> bool:
         ON github_activity_index (repository, updated_at_source DESC)
     """)
     vector_enabled = _ensure_vector_schema(conn)
+    _ensure_brain_schema(conn)
     return vector_enabled
 
 
@@ -285,6 +431,15 @@ def knowledge_status():
             vector_enabled = conn.execute("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname='vector') AS enabled").fetchone()["enabled"]
             chunk_count = conn.execute("SELECT COUNT(*) AS total FROM code_chunks").fetchone()["total"]
             embedded_chunk_count = conn.execute("SELECT COUNT(*) AS total FROM code_chunks WHERE embedding IS NOT NULL").fetchone()["total"] if vector_enabled else 0
+            brain_counts = {
+                "sources": conn.execute("SELECT COUNT(*) AS total FROM knowledge_sources").fetchone()["total"],
+                "concepts": conn.execute("SELECT COUNT(*) AS total FROM programming_concepts").fetchone()["total"],
+                "code_examples": conn.execute("SELECT COUNT(*) AS total FROM code_examples").fetchone()["total"],
+                "error_solutions": conn.execute("SELECT COUNT(*) AS total FROM error_solutions").fetchone()["total"],
+                "relationships": conn.execute("SELECT COUNT(*) AS total FROM knowledge_relationships").fetchone()["total"],
+                "project_memories": conn.execute("SELECT COUNT(*) AS total FROM project_memory").fetchone()["total"],
+                "learning_feedback": conn.execute("SELECT COUNT(*) AS total FROM learning_feedback").fetchone()["total"],
+            }
         return {
             "configured": True,
             "database": "connected",
@@ -296,6 +451,8 @@ def knowledge_status():
             "embedded_chunks": embedded_chunk_count,
             "embedding_provider_configured": bool(_embedding_config()),
             "search_mode": "hybrid" if vector_enabled and embedded_chunk_count else "lexical_fallback",
+            "brain_records": brain_counts,
+            "keyless_knowledge_search": True,
         }
     except HTTPException:
         raise
