@@ -92,18 +92,20 @@ def _candidate_concepts(doc):
 def ingest_existing_documents(limit: int = 50, after_id: int = 0):
     """Idempotently enrich a bounded page of approved source documents."""
     stats = {"documents_scanned": 0, "sources_upserted": 0, "concepts_upserted": 0,
-             "examples_upserted": 0, "errors_upserted": 0, "relationships_upserted": 0}
+             "examples_upserted": 0, "errors_upserted": 0, "relationships_upserted": 0,
+             "next_after_id": max(0, int(after_id)), "has_more": False}
     with _connect() as conn:
         _ensure_schema(conn)
         docs = conn.execute("""
             SELECT id, source_type, title, url, content, language, framework, topic, license_name
             FROM knowledge_documents
-            WHERE permission_status='approved'
+            WHERE permission_status='approved' AND id > %s
             ORDER BY id
             LIMIT %s
-        """, (max(1, min(int(limit), 200)),)).fetchall()
+        """, (max(0, int(after_id)), max(1, min(int(limit), 200)))).fetchall()
         for doc in docs:
             stats["documents_scanned"] += 1
+            stats["next_after_id"] = int(doc["id"])
             source_type = str(doc.get("source_type") or "reference")
             source_name = str(doc.get("title") or source_type)[:300]
             conn.execute("""
@@ -177,6 +179,7 @@ def ingest_existing_documents(limit: int = 50, after_id: int = 0):
                         ON CONFLICT (from_concept_id, to_concept_id, relationship_type) DO NOTHING
                     """, (left, right, doc["id"]))
                     stats["relationships_upserted"] += 1
+        stats["has_more"] = len(docs) == max(1, min(int(limit), 200))
     return stats
 
 class ProjectMemoryInput(BaseModel):
@@ -197,10 +200,11 @@ class LearningFeedbackInput(BaseModel):
 
 @router.post("/ingest-existing")
 def ingest_existing(limit: int = Query(default=50, ge=1, le=200),
+                    after_id: int = Query(default=0, ge=0),
                     x_vector_collector_key: str = Header(default="", alias="X-Vector-Collector-Key")):
     _auth(x_vector_collector_key)
     try:
-        return {"ok": True, **ingest_existing_documents(limit)}
+        return {"ok": True, **ingest_existing_documents(limit, after_id)}
     except HTTPException:
         raise
     except Exception as exc:
