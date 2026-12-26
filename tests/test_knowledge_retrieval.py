@@ -73,6 +73,37 @@ class KnowledgeRetrievalTests(unittest.TestCase):
         # Catch SQL placeholder/parameter drift before it reaches PostgreSQL.
         self.assertEqual(select_sql.count("%s"), len(params))
 
+    def test_database_only_answer_requires_strong_match_and_cites_source(self):
+        row = {
+            "source_type": "docs",
+            "title": "FastAPI Depends dependency injection",
+            "url": "https://fastapi.tiangolo.com/tutorial/dependencies/",
+            "content": "FastAPI uses Depends() to declare and inject dependencies into path operations.",
+            "language": "python",
+            "framework": "FastAPI",
+            "topic": "dependency injection",
+            "license_name": "MIT",
+        }
+        connection = FakeConnection([row])
+        with patch.object(coding_knowledge, "_connect", return_value=connection):
+            answer = coding_knowledge.answer_from_knowledge("What is FastAPI Depends?")
+        self.assertIn("FastAPI Depends dependency injection", answer)
+        self.assertIn("https://fastapi.tiangolo.com/tutorial/dependencies/", answer)
+        self.assertIn("no external AI request", answer)
+
+    def test_database_only_answer_rejects_weak_match(self):
+        row = {
+            "title": "Python overview",
+            "content": "Python is a programming language.",
+            "url": "https://example.com/python",
+            "language": "python",
+            "framework": "",
+            "topic": "overview",
+            "license_name": "unknown",
+        }
+        with patch.object(coding_knowledge, "_connect", return_value=FakeConnection([row])):
+            self.assertIsNone(coding_knowledge.answer_from_knowledge("Explain Kubernetes operators and distributed consensus"))
+
     def test_database_failure_is_non_fatal_for_chat(self):
         with patch.object(
             coding_knowledge, "_connect", side_effect=RuntimeError("database offline")
