@@ -2786,11 +2786,11 @@ If the user asks for a diagram, provide a simple diagram when useful.
         # approved knowledge store. This avoids consuming model quota for
         # questions already answered by a stored, attributed reference.
         _database_question = bool(
-            re.search(r"\\b(what|how|why|explain|define|difference|describe|tell me about)\\b", request.prompt or "", re.I)
-            and re.search(r"\\b(code|coding|programming|python|javascript|typescript|html|css|sql|"
+            re.search(r"\b(what|how|why|explain|define|difference|describe|tell me about)\\b", request.prompt or "", re.I)
+            and re.search(r"\b(code|coding|programming|python|javascript|typescript|html|css|sql|"
                           r"react|node|fastapi|api|database|framework|library|algorithm|git)\\b",
                           request.prompt or "", re.I)
-            and not re.search(r"\\b(write|create|build|implement|fix|debug|generate|upload|edit|modify|deploy|test|run)\\b",
+            and not re.search(r"\b(write|create|build|implement|fix|debug|generate|upload|edit|modify|deploy|test|run)\\b",
                               request.prompt or "", re.I)
         )
         if answer is None and _database_question and not request.images:
