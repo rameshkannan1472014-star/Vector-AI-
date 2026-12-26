@@ -347,7 +347,7 @@ function cycleRoute(){
   }
 }
 </script>
-<script src="/static/vector-ai-2.v13.js?v=chat-code-verify-20261225"></script>
+<script src="/static/vector-ai-2.v13.js?v=github-reconnect-20261225"></script>
 <script>
 // Explicit global Settings route, installed after the main app script is loaded.
 window.vectorOpenSettings = function(event) {
@@ -378,7 +378,7 @@ window.vectorOpenSettings = function(event) {
   return false;
 };
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js?chat-code-verify-20261225')
+  navigator.serviceWorker.register('/sw.js?github-reconnect-20261225')
     .catch(error => console.warn('Vector service worker update failed:', error));
 }
 </script>
