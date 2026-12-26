@@ -114,5 +114,20 @@ class KnowledgeRetrievalTests(unittest.TestCase):
             )
 
 
+
+
+    def test_chunking_preserves_content_across_overlaps(self):
+        source = ("FastAPI dependency injection. " * 120)
+        chunks = coding_knowledge._split_into_chunks(source, chunk_chars=500, overlap=60)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(0 < len(chunk) <= 500 for chunk in chunks))
+        self.assertIn("FastAPI dependency injection", " ".join(chunks))
+
+    def test_embedding_is_disabled_without_provider_key(self):
+        with patch.dict("os.environ", {}, clear=True):
+            self.assertIsNone(coding_knowledge._embedding_config())
+            self.assertIsNone(coding_knowledge._embedding_for_text("hello world"))
+
+
 if __name__ == "__main__":
     unittest.main()
