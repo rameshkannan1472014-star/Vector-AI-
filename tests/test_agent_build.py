@@ -72,9 +72,9 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_parses_git_tree_blob_shas(self):
         output = (
-            "100644 blob abc123\\tREADME.md\\n"
-            "100644 blob def456\\ttest/html.test.js\\n"
-            "040000 tree 987654\\tsrc\\n"
+            "100644 blob abc123\tREADME.md\n"
+            "100644 blob def456\ttest/html.test.js\n"
+            "040000 tree 987654\tsrc\n"
         )
         self.assertEqual(
             _parse_git_tree_blob_shas(output),
