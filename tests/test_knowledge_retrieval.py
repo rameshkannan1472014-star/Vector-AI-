@@ -73,6 +73,35 @@ class KnowledgeRetrievalTests(unittest.TestCase):
         # Catch SQL placeholder/parameter drift before it reaches PostgreSQL.
         self.assertEqual(select_sql.count("%s"), len(params))
 
+    def test_database_only_answer_returns_grounded_sources_without_model(self):
+        row = {
+            "id": 7,
+            "source_type": "stackexchange",
+            "title": "FastAPI dependency injection",
+            "url": "https://stackoverflow.com/questions/123",
+            "content": "FastAPI uses Depends() to declare dependencies.",
+            "license_name": "CC BY-SA 4.0",
+        }
+        connection = FakeConnection([row])
+        with patch.object(coding_knowledge, "_connect", return_value=connection):
+            result = coding_knowledge.answer_from_knowledge("FastAPI Depends()")
+
+        self.assertTrue(result["answered_from_database"])
+        self.assertFalse(result["model_required"])
+        self.assertIn("Depends()", result["sources"][0]["excerpt"])
+        self.assertEqual(result["sources"][0]["url"], row["url"])
+        select_sql, params = connection.statements[0]
+        self.assertEqual(select_sql.count("%s"), len(params))
+
+    def test_database_only_answer_reports_no_match_without_guessing(self):
+        connection = FakeConnection([])
+        with patch.object(coding_knowledge, "_connect", return_value=connection):
+            result = coding_knowledge.answer_from_knowledge("unknown framework")
+
+        self.assertFalse(result["answered_from_database"])
+        self.assertTrue(result["model_required"])
+        self.assertIsNone(result["answer"])
+
     def test_database_failure_is_non_fatal_for_chat(self):
         with patch.object(
             coding_knowledge, "_connect", side_effect=RuntimeError("database offline")
