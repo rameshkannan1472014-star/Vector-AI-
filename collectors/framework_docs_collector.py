@@ -31,6 +31,13 @@ FRAMEWORKS = [
     ("pydantic/pydantic", "Pydantic", "Python", ("models", "validation", "serialization", "fields", "types")),
     ("encode/starlette", "Starlette", "Python", ("requests", "responses", "routing", "middleware", "authentication")),
     ("facebook/react", "React", "JavaScript", ("learn", "reference", "hooks", "components", "state")),
+    ("sqlalchemy/sqlalchemy", "SQLAlchemy", "Python", ("orm", "tutorial", "core", "async", "session", "engine")),
+    ("pytest-dev/pytest", "pytest", "Python", ("getting-started", "how-to", "examples", "fixture", "monkeypatch")),
+    ("microsoft/TypeScript", "TypeScript", "TypeScript", ("handbook", "modules", "types", "narrowing", "functions")),
+    ("nodejs/node", "Node.js", "JavaScript", ("api", "modules", "http", "test", "async")),
+    ("docker/docs", "Docker", "DevOps", ("get-started", "manuals", "build", "compose", "security")),
+    ("kubernetes/website", "Kubernetes", "DevOps", ("concepts", "tasks", "tutorial", "security", "cluster")),
+    ("OWASP/CheatSheetSeries", "OWASP Security", "Security", ("cheatsheets", "authentication", "authorization", "input_validation", "session_management")),
 ]
 
 def get_bytes(url: str, accept: str = "application/vnd.github+json", cap: int = 5_000_000) -> bytes:
