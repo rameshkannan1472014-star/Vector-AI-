@@ -208,7 +208,7 @@ def _retrieve_vector_chunks(query: str, limit: int = 5, max_chars: int = 9000) -
         return ""
 
 
-def _ensure_schema(conn) -> None:
+def _ensure_schema(conn) -> bool:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS knowledge_documents (
             id BIGSERIAL PRIMARY KEY,
