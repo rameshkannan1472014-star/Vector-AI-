@@ -73,10 +73,10 @@ jobs:
           py_files = [p for p in files if p.suffix == ".py"]
           js_files = [p for p in files if p.suffix in {".js", ".mjs", ".cjs"}]
           requirements, pyproject, package = root / "requirements.txt", root / "pyproject.toml", root / "package.json"
-          test_files = [p for p in files if p.name.startswith("test_") or p.name.endswith("_test.py") or "tests" in p.parts or "__tests__" in p.parts]
+          test_files = [p for p in files if p.suffix == ".py" and (p.name.startswith("test_") or p.name.endswith("_test.py") or "tests" in p.parts)]
 
           def run(label, command, timeout=300):
-              print("\\n== " + label + " ==")
+              print("\n== " + label + " ==")
               result = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
               print(((result.stdout or "") + (result.stderr or ""))[-12000:])
               (errors if result.returncode else results).append(label + (" failed" if result.returncode else " passed"))
@@ -113,11 +113,11 @@ jobs:
 
           if not py_files and not package.exists():
               errors.append("No supported Python or Node.js project was detected.")
-          summary = "## Vector isolated project checks\\n\\n" + "\\n".join("- " + x for x in results + errors)
-          summary += "\\n\\nRunner note: ephemeral GitHub-hosted runner; no application secrets; no write permission to the target repository."
+          summary = "## Vector isolated project checks\n\n" + "\n".join("- " + x for x in results + errors)
+          summary += "\n\nRunner note: ephemeral GitHub-hosted runner; no application secrets; no write permission to the target repository."
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:
               handle.write(summary)
           if errors:
-              raise SystemExit("\\n".join(errors))
-          print("\\n".join(results))
+              raise SystemExit("\n".join(errors))
+          print("\n".join(results))
           PY
