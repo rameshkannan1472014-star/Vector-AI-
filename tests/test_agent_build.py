@@ -2,10 +2,26 @@
 import json
 import unittest
 
-from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas
+from unittest.mock import patch
+from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
 
 
 class AgentBuildSpecTests(unittest.TestCase):
+    @patch("agent_build._github_call")
+    def test_execution_runner_refuses_private_repositories(self, github_call):
+        github_call.return_value = {"private": True}
+        result = run_isolated_project_checks("octocat/private-demo", "main", "test-token")
+        self.assertEqual(result["status"], "unsupported_private")
+        self.assertEqual(github_call.call_count, 1)
+
+    @patch("agent_build._github_call")
+    def test_execution_runner_refuses_repositories_owned_by_another_account(self, github_call):
+        github_call.side_effect = [{"private": False}, {"login": "rameshkannan1472014-star"}]
+        result = run_isolated_project_checks("octocat/public-demo", "main", "test-token")
+        self.assertEqual(result["status"], "unsupported_owner")
+        self.assertEqual(github_call.call_count, 2)
+
+
     def test_detects_build_request_with_pull_request_delivery(self):
         prompt = "Build a calculator web app. Create a new GitHub branch and submit a pull request."
         self.assertTrue(is_chat_build_request(prompt))
