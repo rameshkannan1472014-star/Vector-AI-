@@ -279,7 +279,7 @@ def retrieve_structured_brain_context(query: str, limit: int = 5, max_chars: int
                     title = row.get("title") or row.get("name") or row.get("error_name") or "Untitled"
                     content = row.get("content") or row.get("description") or row.get("code") or row.get("error_message") or ""
                     if table == "error_solutions":
-                        content = str(content) + "\\nCause: " + str(row.get("cause") or "") + "\\nSolution: " + str(row.get("solution") or "")
+                        content = str(content) + "\nCause: " + str(row.get("cause") or "") + "\nSolution: " + str(row.get("solution") or "")
                     results.append((kind, row.get("id"), title, content, row.get("source_url") or row.get("url") or "", row.get("verification_status") or row.get("permission_status") or "unspecified"))
     except Exception:
         raise
@@ -288,14 +288,14 @@ def retrieve_structured_brain_context(query: str, limit: int = 5, max_chars: int
     parts = ["STRUCTURED BRAIN REFERENCES RETRIEVED FROM VECTOR POSTGRESQL:"]
     used = len(parts[0])
     for kind, rid, title, content, url, status in results:
-        item = f"\\n\\n[{kind} #{rid}] {title}\\nStatus: {status}\\nSource: {url or 'URL unavailable'}\\nExcerpt: {str(content)[:1200]}"
+        item = f"\n\n[{kind} #{rid}] {title}\nStatus: {status}\nSource: {url or 'URL unavailable'}\nExcerpt: {str(content)[:1200]}"
         if used + len(item) > max_chars:
             continue
         parts.append(item)
         used += len(item)
         if len(parts) >= max(2, min(limit, 12) + 1):
             break
-    return "\\n".join(parts) if len(parts) > 1 else ""
+    return "\n".join(parts) if len(parts) > 1 else ""
 
 
 @router.get("/search")
