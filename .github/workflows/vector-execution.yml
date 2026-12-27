@@ -1,5 +1,5 @@
 name: Vector Isolated Project Checks
-run-name: Vector execution \${{ inputs.repository }}@\${{ inputs.ref }}
+run-name: Vector execution ${{ inputs.repository }}@${{ inputs.ref }}
 
 on:
   workflow_dispatch:
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: vector-execution-\${{ github.run_id }}
+  group: vector-execution-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -27,8 +27,8 @@ jobs:
     steps:
       - name: Validate target ownership
         env:
-          TARGET_REPOSITORY: \${{ inputs.repository }}
-          DISPATCH_ACTOR: \${{ github.actor }}
+          TARGET_REPOSITORY: ${{ inputs.repository }}
+          DISPATCH_ACTOR: ${{ github.actor }}
         run: |
           python - <<'PY'
           import os, re
@@ -45,9 +45,10 @@ jobs:
       - name: Check out target project without persisted credentials
         uses: actions/checkout@v4
         with:
-          repository: \${{ inputs.repository }}
-          ref: \${{ inputs.ref }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
           fetch-depth: 1
+          token: ""
           persist-credentials: false
 
       - name: Set up Python
