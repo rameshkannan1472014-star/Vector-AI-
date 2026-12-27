@@ -250,6 +250,54 @@ def save_learning_feedback(item: LearningFeedbackInput,
     except Exception as exc:
         raise HTTPException(status_code=503, detail="Learning feedback could not be saved.") from exc
 
+def retrieve_structured_brain_context(query: str, limit: int = 5, max_chars: int = 5000) -> str:
+    """Retrieve structured-brain records and approved source documents for chat."""
+    terms = [x for x in re.findall(r"[A-Za-z0-9_+#.-]{2,}", (query or "").lower())
+             if x not in _STOP and x not in {"explain", "show", "give", "please", "tell", "me", "how", "what"}][:10]
+    if not terms:
+        return ""
+    results = []
+    try:
+        with _connect() as conn:
+            _ensure_schema(conn)
+            for kind, table, fields in [
+                ("concept", "programming_concepts", ["name", "description", "category", "framework", "language"]),
+                ("code_example", "code_examples", ["title", "topic", "code", "framework", "language"]),
+                ("error_solution", "error_solutions", ["error_name", "error_message", "cause", "solution", "framework", "language"]),
+                ("source_document", "knowledge_documents", ["title", "content", "framework", "topic", "language"]),
+            ]:
+                clauses = ["COALESCE(" + field + ",'') ILIKE %s" for field in fields for _ in terms]
+                values = ["%" + term + "%" for field in fields for term in terms]
+                approved = " AND permission_status='approved'" if table == "knowledge_documents" else ""
+                order = "updated_at DESC"
+                rows = conn.execute(
+                    "SELECT * FROM " + table + " WHERE (" + " OR ".join(clauses) + ")" + approved +
+                    " ORDER BY " + order + " LIMIT %s",
+                    values + [max(1, min(limit, 12))]
+                ).fetchall()
+                for row in rows:
+                    title = row.get("title") or row.get("name") or row.get("error_name") or "Untitled"
+                    content = row.get("content") or row.get("description") or row.get("code") or row.get("error_message") or ""
+                    if table == "error_solutions":
+                        content = str(content) + "\nCause: " + str(row.get("cause") or "") + "\nSolution: " + str(row.get("solution") or "")
+                    results.append((kind, row.get("id"), title, content, row.get("source_url") or row.get("url") or "", row.get("verification_status") or row.get("permission_status") or "unspecified"))
+    except Exception:
+        raise
+    if not results:
+        return ""
+    parts = ["STRUCTURED BRAIN REFERENCES RETRIEVED FROM VECTOR POSTGRESQL:"]
+    used = len(parts[0])
+    for kind, rid, title, content, url, status in results:
+        item = f"\n\n[{kind} #{rid}] {title}\nStatus: {status}\nSource: {url or 'URL unavailable'}\nExcerpt: {str(content)[:1200]}"
+        if used + len(item) > max_chars:
+            continue
+        parts.append(item)
+        used += len(item)
+        if len(parts) >= max(2, min(limit, 12) + 1):
+            break
+    return "\n".join(parts) if len(parts) > 1 else ""
+
+
 @router.get("/search")
 def search_brain(q: str = Query(min_length=2, max_length=240),
                  limit: int = Query(default=10, ge=1, le=30)):
