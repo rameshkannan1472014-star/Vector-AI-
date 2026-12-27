@@ -2692,7 +2692,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
 
         # Retrieve from both the original approved-document store and the structured brain.
         if re.search(
-            r"\\b(code|coding|program|programming|python|javascript|typescript|html|css|react|node|fastapi|api|debug|bug|error|function|class|database|sql|algorithm|framework|library|compiler|git|github|deploy|website|app|game)\\b",
+            r"\b(code|coding|program|programming|python|javascript|typescript|html|css|react|node|fastapi|api|debug|bug|error|function|class|database|sql|algorithm|framework|library|compiler|git|github|deploy|website|app|game)\b",
             request.prompt or "", re.IGNORECASE
         ):
             try:
@@ -2702,13 +2702,13 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 _structured_context = await asyncio.to_thread(retrieve_structured_brain_context, request.prompt, 5, 5000)
                 _contexts = [x for x in (_knowledge_context, _structured_context) if x]
                 if _contexts:
-                    prompt += "\\n\\n" + "\\n\\n".join(_contexts) + (
-                        "\\n\\nUse retrieved PostgreSQL references when relevant. Cite exact titles and URLs. "
+                    prompt += "\n\n" + "\n\n".join(_contexts) + (
+                        "\n\nUse retrieved PostgreSQL references when relevant. Cite exact titles and URLs. "
                         "Distinguish unverified candidates from verified records. Never invent database sources."
                     )
                 else:
                     prompt += (
-                        "\\n\\nDATABASE RETRIEVAL RESULT: No matching records were returned. "
+                        "\n\nDATABASE RETRIEVAL RESULT: No matching records were returned. "
                         "Do not claim database search succeeded or invent titles, IDs, URLs, or counts. "
                         "General-knowledge answers must be labelled as not database-sourced."
                     )
