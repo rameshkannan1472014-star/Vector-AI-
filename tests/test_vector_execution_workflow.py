@@ -11,3 +11,12 @@ def test_isolated_checkout_does_not_override_checkout_token_with_empty_value():
     assert "persist-credentials: false" in checkout_block
     assert "repository: ${{ inputs.repository }}" in checkout_block
     assert "ref: ${{ inputs.ref }}" in checkout_block
+
+
+def test_isolated_checks_recognize_static_web_projects_without_package_json():
+    workflow = Path(".github/workflows/vector-execution.yml").read_text(encoding="utf-8")
+    assert "html_files =" in workflow
+    assert "css_files =" in workflow
+    assert "Static web project detected (HTML/CSS/JavaScript)." in workflow
+    assert "Inline JavaScript syntax" in workflow
+    assert "No supported Python, Node.js, or static HTML/CSS/JavaScript project was detected." in workflow

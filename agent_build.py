@@ -498,6 +498,20 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
     # into a docs-only task. Explicit docs-only requests have documentation intent but
     # no implementation intent.
     docs_task = documentation_intent and not implementation_task
+    placeholder_names = {
+        "no_changes_needed.md", "readme_no_changes.md", "no_code_changes.md",
+        "no_changes_required.md", "no_changes.md",
+    }
+    placeholder_only = bool(paths) and all(
+        path.rsplit("/", 1)[-1] in placeholder_names for path in paths
+    )
+    if placeholder_only and not docs_task:
+        raise ValueError(
+            "Implementation coverage failed: the coding model returned a no-change placeholder "
+            "instead of an implementation. No branch or pull request was created. "
+            "Inspect the existing source and either make the requested change or report verified "
+            "evidence that the feature already exists; never upload a placeholder file."
+        )
     if documentation_only and implementation_task and not docs_task:
         raise ValueError(
             "Implementation coverage failed: this request describes a software/application change, "

@@ -60,23 +60,39 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Install dependencies and run detected checks
+      - name: Detect project type and run safe checks
         shell: bash
         run: |
           python - <<'PY'
-          import json, os, pathlib, subprocess, sys
+          import html.parser
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import tempfile
+
           root = pathlib.Path(".")
           errors, results = [], []
           excluded = {".git", ".venv", "venv", "node_modules", "dist", "build", "__pycache__"}
           files = [p for p in root.rglob("*") if p.is_file() and not (set(p.parts) & excluded)]
-          py_files = [p for p in files if p.suffix == ".py"]
-          js_files = [p for p in files if p.suffix in {".js", ".mjs", ".cjs"}]
-          requirements, pyproject, package = root / "requirements.txt", root / "pyproject.toml", root / "package.json"
-          test_files = [p for p in files if p.suffix == ".py" and (p.name.startswith("test_") or p.name.endswith("_test.py") or "tests" in p.parts)]
+          py_files = [p for p in files if p.suffix.lower() == ".py"]
+          js_files = [p for p in files if p.suffix.lower() in {".js", ".mjs", ".cjs"}]
+          html_files = [p for p in files if p.suffix.lower() in {".html", ".htm"}]
+          css_files = [p for p in files if p.suffix.lower() == ".css"]
+          requirements = root / "requirements.txt"
+          pyproject = root / "pyproject.toml"
+          package = root / "package.json"
+          test_files = [p for p in py_files if p.name.startswith("test_") or p.name.endswith("_test.py") or "tests" in p.parts]
 
           def run(label, command, timeout=300):
               print("\n== " + label + " ==")
-              result = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
+              try:
+                  result = subprocess.run(command, text=True, capture_output=True, timeout=timeout)
+              except subprocess.TimeoutExpired:
+                  errors.append(label + " timed out")
+                  return False
               print(((result.stdout or "") + (result.stderr or ""))[-12000:])
               (errors if result.returncode else results).append(label + (" failed" if result.returncode else " passed"))
               return result.returncode == 0
@@ -84,8 +100,6 @@ jobs:
           if py_files:
               if requirements.exists():
                   run("Install Python requirements", [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-r", str(requirements)])
-              elif pyproject.exists():
-                  print("pyproject.toml found; requirements.txt is preferred for automatic dependency installation.")
               run("Python syntax compilation", [sys.executable, "-m", "compileall", "-q"] + [str(p) for p in py_files], 120)
               if test_files:
                   run("Install pytest", [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "pytest"])
@@ -105,13 +119,69 @@ jobs:
                   run("Install Node dependencies", ["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"])
               if "test" in (package_data.get("scripts") or {}):
                   run("Node test suite", ["npm", "run", "test", "--if-present"], 600)
-              else:
-                  for path in js_files:
-                      run("JavaScript syntax " + str(path), ["node", "--check", str(path)], 30)
-                  results.append("No npm test script detected")
 
-          if not py_files and not package.exists():
-              errors.append("No supported Python or Node.js project was detected.")
+          # Always check standalone JavaScript, including projects without package.json.
+          for path in js_files:
+              run("JavaScript syntax " + str(path), ["node", "--check", str(path)], 30)
+
+          # Parse HTML and extract inline JavaScript for Node's syntax checker.
+          class ScriptCollector(html.parser.HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.in_script = False
+                  self.script_type = ""
+                  self.current = []
+                  self.scripts = []
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "script":
+                      attrs = dict(attrs)
+                      self.script_type = (attrs.get("type") or "").lower().strip()
+                      self.in_script = not attrs.get("src") and self.script_type in {"", "text/javascript", "application/javascript", "module"}
+                      self.current = []
+              def handle_data(self, data):
+                  if self.in_script:
+                      self.current.append(data)
+              def handle_endtag(self, tag):
+                  if tag.lower() == "script" and self.in_script:
+                      code = "".join(self.current)
+                      if code.strip():
+                          self.scripts.append((self.script_type, code))
+                      self.in_script = False
+                      self.current = []
+
+          for path in html_files:
+              try:
+                  source = path.read_text(encoding="utf-8")
+                  parser = ScriptCollector()
+                  parser.feed(source)
+                  parser.close()
+                  results.append("HTML parsed " + str(path))
+                  for index, (script_type, code) in enumerate(parser.scripts, 1):
+                      suffix = ".mjs" if script_type == "module" else ".js"
+                      with tempfile.NamedTemporaryFile("w", suffix=suffix, encoding="utf-8", delete=False) as handle:
+                          handle.write(code)
+                          temp_path = handle.name
+                      try:
+                          run("Inline JavaScript syntax " + str(path) + " #" + str(index), ["node", "--check", temp_path], 30)
+                      finally:
+                          pathlib.Path(temp_path).unlink(missing_ok=True)
+              except (UnicodeError, OSError, ValueError) as exc:
+                  errors.append("HTML read/parse failed for " + str(path) + ": " + str(exc))
+
+          if css_files:
+              for path in css_files:
+                  try:
+                      path.read_text(encoding="utf-8")
+                      results.append("CSS file detected/read " + str(path))
+                  except (UnicodeError, OSError) as exc:
+                      errors.append("CSS read failed for " + str(path) + ": " + str(exc))
+
+          supported = bool(py_files or package.exists() or js_files or html_files or css_files)
+          if html_files or css_files or js_files:
+              results.append("Static web project detected (HTML/CSS/JavaScript).")
+          if not supported:
+              errors.append("No supported Python, Node.js, or static HTML/CSS/JavaScript project was detected.")
+
           summary = "## Vector isolated project checks\n\n" + "\n".join("- " + x for x in results + errors)
           summary += "\n\nRunner note: ephemeral GitHub-hosted runner; no application secrets; no write permission to the target repository."
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as handle:

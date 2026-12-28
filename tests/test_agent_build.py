@@ -202,8 +202,20 @@ class AgentBuildSpecTests(unittest.TestCase):
             "Implement CRUD, search, filtering, pagination, validation, persistence and tests. "
             "Include a README as one deliverable."
         )
-        with self.assertRaisesRegex(ValueError, "documentation only"):
+        with self.assertRaisesRegex(ValueError, "no-change placeholder|documentation only"):
             parse_build_spec(raw, task_context=task)
+
+    def test_rejects_no_changes_needed_placeholder_without_task_context(self):
+        raw = json.dumps({
+            "title": "No code changes required",
+            "summary": "The existing implementation already meets the specified requirements.",
+            "files": [{
+                "path": "NO_CHANGES_NEEDED.md",
+                "content": "# No Changes Needed\\nNo source files were modified."
+            }],
+        })
+        with self.assertRaisesRegex(ValueError, "no-change placeholder"):
+            parse_build_spec(raw)
 
     def test_accepts_application_build_with_source_files(self):
         raw = json.dumps({
