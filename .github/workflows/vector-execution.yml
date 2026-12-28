@@ -165,7 +165,7 @@ jobs:
                           run("Inline JavaScript syntax " + str(path) + " #" + str(index), ["node", "--check", temp_path], 30)
                       finally:
                           pathlib.Path(temp_path).unlink(missing_ok=True)
-              except (UnicodeError, OSError, html.parser.HTMLParseError) as exc:
+              except (UnicodeError, OSError, ValueError) as exc:
                   errors.append("HTML read/parse failed for " + str(path) + ": " + str(exc))
 
           if css_files:
