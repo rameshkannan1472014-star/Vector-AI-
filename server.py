@@ -1685,7 +1685,7 @@ def _groq_rate_limit_message(error: Exception) -> str:
     return "Groq temporarily rate-limited this API key." + retry_note + (" Details: " + detail[:220] if detail else "")
 
 
-def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
+def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode: bool = False) -> str:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is not configured on the server.")
@@ -1696,9 +1696,12 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
         timeout=45,
         max_retries=0,
     )
-    # Build responses need room for complete files; dynamic budgeting below still
-    # reserves input tokens under the conservative Groq request budget.
-    requested_output = min(int(max_tokens or 2800), 2800)
+    # The previous hard 2,800-token ceiling silently overrode build callers
+    # requesting 8,000 tokens, causing large repository specifications to be cut off.
+    # Keep the cap configurable and let _groq_completion_budget reserve input tokens
+    # under the configured TPM safety budget.
+    output_cap = max(1024, min(int(os.getenv("GROQ_BUILD_MAX_OUTPUT_TOKENS", "6000")), 8192))
+    requested_output = min(int(max_tokens or output_cap), output_cap)
     prompt_char_budget = max(
         1200,
         min(
@@ -1721,6 +1724,7 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
             else:
                 token_limit = {"max_tokens": effective_max_tokens}
             try:
+                format_option = {"response_format": {"type": "json_object"}} if json_mode else {}
                 response = client.chat.completions.create(
                     model=model,
                     messages=[
@@ -1729,6 +1733,7 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
                     ],
                     **token_limit,
                     **extra,
+                    **format_option,
                 )
                 LAST_GROQ_MODEL["name"] = model
                 break
@@ -1750,6 +1755,12 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
                     raise RuntimeError(_groq_rate_limit_message(error)) from error
                 # Only retry other models for model/parameter errors. Repeating
                 # the same oversized payload against another model cannot help.
+                # Some Groq model deployments do not support JSON mode. Retry
+                # that model once without response_format before moving on.
+                if json_mode and attempt == 0 and any(marker in text for marker in ("response_format", "json_object", "json mode")):
+                    json_mode = False
+                    logger.warning("Groq model %s does not support JSON mode; retrying without it.", model)
+                    continue
                 is_bad_request = any(marker in text for marker in ("400", "bad request", "invalid_request_error", "unsupported parameter"))
                 is_model_missing = any(marker in text for marker in _GROQ_MODEL_GONE_MARKERS)
                 if not (is_model_missing or is_bad_request):
@@ -1765,6 +1776,12 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500) -> str:
                 "This is a provider quota limit, not a Vector code error. Wait for the quota window to reset."
             ) from last_tpm_error
         raise last_error or RuntimeError("No Groq model is available.")
+    finish_reason = getattr(response.choices[0], "finish_reason", None)
+    if finish_reason == "length":
+        raise RuntimeError(
+            "Groq stopped the build response at its output-token limit. "
+            "Vector did not upload any files. Reduce the build into smaller phases or increase GROQ_BUILD_MAX_OUTPUT_TOKENS within the available TPM budget."
+        )
     answer = response.choices[0].message.content
     if not isinstance(answer, str) or not answer.strip():
         # A successful HTTP response can still contain no user-facing text
@@ -2923,7 +2940,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     )
 
                 raw_spec = await asyncio.to_thread(
-                    generate_groq_coding_response, build_prompt, 8000
+                    generate_groq_coding_response, build_prompt, 8000, True
                 )
                 build_spec = parse_build_spec(raw_spec)
                 validation = validate_generated_files(build_spec["files"])
@@ -2939,7 +2956,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         + "\n\nORIGINAL TASK:\n" + request.prompt[:12000]
                     )
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, repair_prompt, 8000
+                        generate_groq_coding_response, repair_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec)
                     validation = validate_generated_files(build_spec["files"])
