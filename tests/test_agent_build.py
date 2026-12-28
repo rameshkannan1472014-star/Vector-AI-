@@ -179,6 +179,36 @@ class AgentBuildSpecTests(unittest.TestCase):
                 {"path":"main.py","content":"y"},
             ]}))
 
+    def test_rejects_readme_only_application_build(self):
+        raw = json.dumps({
+            "title": "Build ProjectFlow Task Manager",
+            "summary": "Implement a complete Express and SQLite task manager with CRUD APIs.",
+            "files": [{"path": "README.md", "content": "# ProjectFlow\\nTask manager documentation."}],
+        })
+        with self.assertRaisesRegex(ValueError, "documentation only"):
+            parse_build_spec(raw)
+
+    def test_accepts_application_build_with_source_files(self):
+        raw = json.dumps({
+            "title": "Build ProjectFlow Task Manager",
+            "summary": "Implement the task manager API.",
+            "files": [
+                {"path": "package.json", "content": '{"scripts":{"test":"node --test"}}'},
+                {"path": "server.js", "content": "const express = require('express');"},
+            ],
+        })
+        result = parse_build_spec(raw)
+        self.assertEqual(len(result["files"]), 2)
+
+    def test_allows_explicit_documentation_only_task(self):
+        raw = json.dumps({
+            "title": "Update README documentation",
+            "summary": "Improve the user guide and setup documentation.",
+            "files": [{"path": "README.md", "content": "# Setup\\nUpdated instructions."}],
+        })
+        result = parse_build_spec(raw)
+        self.assertEqual(result["files"][0]["path"], "README.md")
+
     def test_rejects_empty_or_missing_files(self):
         with self.assertRaisesRegex(ValueError, "did not provide"):
             parse_build_spec('{"files":[]}')
