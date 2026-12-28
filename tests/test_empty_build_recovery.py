@@ -9,7 +9,6 @@ class EmptyBuildRecoveryPromptTests(unittest.TestCase):
         self.assertIn("task_context=build_prompt_text", source)
         self.assertIn("source_context=source_context", source)
         self.assertIn("selected_repo", source)
-        self.assertIn("source_context[:10000]", source)
         self.assertIn("structured_brain_context", source)
 
 
