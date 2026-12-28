@@ -2962,7 +2962,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     raw_spec = await asyncio.to_thread(
                         generate_groq_coding_response, build_prompt, 8000, True
                     )
-                    build_spec = parse_build_spec(raw_spec)
+                    build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                 except (ValueError, RuntimeError) as generation_error:
                     # A malformed/truncated first response must not end the task
                     # immediately. Retry once with a concise JSON-only reminder;
@@ -2994,7 +2994,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     raw_spec = await asyncio.to_thread(
                         generate_groq_coding_response, retry_prompt, 8000, True
                     )
-                    build_spec = parse_build_spec(raw_spec)
+                    build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                 validation = validate_generated_files(build_spec["files"])
                 repair_attempts = 0
                 while not validation["passed"] and repair_attempts < 2:
@@ -3010,7 +3010,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     raw_spec = await asyncio.to_thread(
                         generate_groq_coding_response, repair_prompt, 8000, True
                     )
-                    build_spec = parse_build_spec(raw_spec)
+                    build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                     validation = validate_generated_files(build_spec["files"])
 
                 if not validation["passed"]:
