@@ -558,9 +558,9 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
         for item in files for pattern in placeholder_content_patterns
     )
     no_change_claim = bool(re.search(
-        r"\\b(?:no code changes required|no changes required|no changes needed|"
-        r"nothing to implement|already satisfies the requirements)\\b",
-        str(title or "") + "\\n" + str(summary or ""),
+        r"\b(?:no code changes required|no changes required|no changes needed|"
+        r"nothing to implement|already satisfies the requirements)\b",
+        str(title or "") + "\n" + str(summary or ""),
         re.I,
     ))
     if (placeholder_only or placeholder_content or no_change_claim) and not docs_task:
