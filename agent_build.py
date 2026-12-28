@@ -467,11 +467,67 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
             raise ValueError("The generated build exceeds the total size limit.")
         seen.add(path)
         normalized.append({"path": path, "content": body})
+    title = str(spec.get("title") or "Vector AI generated project update").strip()[:120]
+    summary = str(spec.get("summary") or "").strip()[:4000]
+    validate_task_implementation_coverage(title, summary, normalized)
     return {
-        "title": str(spec.get("title") or "Vector AI generated project update").strip()[:120],
-        "summary": str(spec.get("summary") or "").strip()[:4000],
+        "title": title,
+        "summary": summary,
         "files": normalized,
         "tests_summary": str(spec.get("tests_summary") or "")[:2000],
+    }
+
+
+def validate_task_implementation_coverage(title: str, summary: str, files: list[dict[str, Any]]) -> dict[str, Any]:
+    """Reject documentation-only output when the proposed change is an application/code build."""
+    description = (str(title or "") + "\n" + str(summary or "")).lower()
+    paths = [str(item.get("path") or "").lower() for item in files]
+    documentation_only = bool(paths) and all(
+        path.endswith((".md", ".txt", ".rst", ".adoc")) for path in paths
+    )
+    docs_task = bool(re.search(
+        r"\b(documentation|readme|docs?[- ]only|spelling|typo|write[- ]up|user guide)\b",
+        description,
+    ))
+    implementation_task = bool(re.search(
+        r"\b(build|create|implement|develop|application|web app|website|backend|frontend|api|"
+        r"task manager|crud|dashboard|software|feature|service|endpoint|database|game|calculator)\b",
+        description,
+    ))
+    if documentation_only and implementation_task and not docs_task:
+        raise ValueError(
+            "Implementation coverage failed: this request describes a software/application change, "
+            "but the generated files contain documentation only. No branch or pull request was created. "
+            "Generate the actual source, configuration, and relevant test files before retrying."
+        )
+    if implementation_task and not docs_task:
+        source_paths = [
+            path for path in paths
+            if path.endswith((
+                ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs",
+                ".java", ".php", ".rb", ".html", ".css", ".sql", ".sh",
+            )) or path.rsplit("/", 1)[-1] in {
+                "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
+                "go.mod", "pom.xml", "composer.json",
+            }
+        ]
+        if not source_paths:
+            raise ValueError(
+                "Implementation coverage failed: no application source or project configuration file "
+                "was generated. No branch or pull request was created."
+            )
+    return {
+        "passed": True,
+        "documentation_only": documentation_only,
+        "implementation_files": [
+            path for path in paths if path.endswith((
+                ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs",
+                ".java", ".php", ".rb", ".html", ".css", ".sql", ".sh",
+            )) or path.rsplit("/", 1)[-1] in {
+                "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
+                "go.mod", "pom.xml", "composer.json",
+            }
+        ],
     }
 
 
