@@ -49,6 +49,13 @@ jobs:
           MAX_DOCS_PER_FRAMEWORK: "6"
         run: python collectors/framework_docs_collector.py
 
+      - name: Index freeCodeCamp official course catalogue
+        env:
+          VECTOR_COLLECTOR_KEY: ${{ secrets.VECTOR_COLLECTOR_KEY }}
+          VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
+          FREECODECAMP_MAX_COURSES: "40"
+        run: python collectors/freecodecamp_collector.py
+
       - name: Discover licensed GitHub coding repositories
         env:
           GITHUB_TOKEN: ${{ github.token }}
