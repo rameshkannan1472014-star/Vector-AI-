@@ -120,6 +120,34 @@ jobs:
               if "test" in (package_data.get("scripts") or {}):
                   run("Node test suite", ["npm", "run", "test", "--if-present"], 600)
 
+          # TypeScript projects need real type-checking, not only JavaScript syntax checks.
+          ts_files = [p for p in files if p.suffix.lower() in {".ts", ".tsx"} and not p.name.endswith((".d.ts",))]
+          ts_test_files = [p for p in ts_files if p.name.endswith((".test.ts", ".spec.ts", ".test.tsx", ".spec.tsx")) or "tests" in p.parts or "__tests__" in p.parts]
+          if ts_files:
+              if not package.exists():
+                  results.append("No package.json found; using an isolated TypeScript compiler for source files.")
+                  source_ts_files = [p for p in ts_files if p not in ts_test_files]
+                  if source_ts_files:
+                      run("TypeScript source type-check", ["npx", "--yes", "--package", "typescript", "tsc", "--noEmit", "--target", "ES2020", "--module", "commonjs", "--moduleResolution", "node", "--skipLibCheck"] + [str(p) for p in source_ts_files], 300)
+              else:
+                  if not (root / "node_modules" / ".bin" / "tsc").exists():
+                      run("Install TypeScript compiler", ["npm", "install", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", "typescript"], 300)
+                  if (root / "tsconfig.json").exists():
+                      run("TypeScript project type-check", ["npx", "--no-install", "tsc", "--noEmit"], 300)
+                  else:
+                      source_ts_files = [p for p in ts_files if p not in ts_test_files]
+                      if source_ts_files:
+                          run("TypeScript source type-check", ["npx", "--no-install", "tsc", "--noEmit", "--target", "ES2020", "--module", "commonjs", "--moduleResolution", "node", "--skipLibCheck"] + [str(p) for p in source_ts_files], 300)
+              if ts_test_files:
+                  if not package.exists():
+                      errors.append("TypeScript test files detected but package.json is missing; cannot resolve Jest/Vitest and project test dependencies safely.")
+                  else:
+                      scripts = (package_data.get("scripts") or {}) if "package_data" in locals() else {}
+                      if "test" not in scripts:
+                          errors.append("TypeScript test files detected but package.json has no test script; tests were not executed.")
+                      else:
+                          run("TypeScript project test suite", ["npm", "test", "--", "--runInBand"], 600)
+
           # Always check standalone JavaScript, including projects without package.json.
           for path in js_files:
               run("JavaScript syntax " + str(path), ["node", "--check", str(path)], 30)
