@@ -90,7 +90,7 @@ def _split_into_chunks(content: str, chunk_chars: int = 1200, overlap: int = 160
     while start < len(text):
         end = min(len(text), start + chunk_chars)
         if end < len(text):
-            boundary = text.rfind("\\n", start + chunk_chars // 2, end)
+            boundary = text.rfind("\n", start + chunk_chars // 2, end)
             if boundary > start:
                 end = boundary
         piece = text[start:end].strip()
@@ -811,7 +811,7 @@ def retrieve_knowledge_context(query: str, limit: int = 5, max_chars: int = 9000
             _ensure_schema(conn)
             rows = conn.execute(sql, params).fetchall()
         if not rows:
-            return ""
+            return semantic_context[:max_chars] if semantic_context else ""
 
         chunks = [
             "APPROVED CODING KNOWLEDGE REFERENCES (retrieved from Vector's PostgreSQL knowledge store):",
