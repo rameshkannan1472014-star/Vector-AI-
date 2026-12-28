@@ -27,11 +27,7 @@ BLOCKED_NAMES = {".env", ".env.local", ".env.production", "secrets.json", "id_rs
 
 
 def resolve_chat_build_prompt(prompt: str, history: list[dict[str, Any]] | None = None) -> str:
-    """Carry an explicit coding task across a repository-selection follow-up.
-
-    If the latest user message only supplies the repository, reuse the most recent
-    substantive coding request from chat history. Never invent a task or repo.
-    """
+    """Carry an explicit coding task across a repository-selection follow-up."""
     current = str(prompt or "").strip()
     if is_chat_build_request(current):
         return current
@@ -46,7 +42,7 @@ def resolve_chat_build_prompt(prompt: str, history: list[dict[str, Any]] | None 
     for previous in reversed(previous_user_messages):
         if not previous or previous == current:
             continue
-        combined = previous + "\\n\\nSelected repository: " + current_repo
+        combined = previous + "\n\nSelected repository: " + current_repo
         if is_chat_build_request(combined):
             return combined
     return current
@@ -56,16 +52,16 @@ def is_chat_build_request(prompt: str) -> bool:
     """Route repository-targeted implementation requests from chat."""
     text = prompt or ""
     has_action = bool(re.search(
-        r"\\b(build|create|generate|implement|make|fix|repair|update|modify|add|write|refactor|develop|code)\\b",
+        r"\b(build|create|generate|implement|make|fix|repair|update|modify|add|write|refactor|develop|code)\b",
         text, re.I,
     ))
     has_target = bool(re.search(
-        r"\\b(app|application|website|web\\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program|page|site|component|function|module|database|service|endpoint|bot|extension|library|plugin|mobile|desktop|login|auth|authentication|oauth|task\\s+manager|crud|dashboard|system)\\b",
+        r"\b(app|application|website|web\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program|page|site|component|function|module|database|service|endpoint|bot|extension|library|plugin|mobile|desktop|login|auth|authentication|oauth|task\s+manager|crud|dashboard|system)\b",
         text, re.I,
     ))
     has_repository = bool(extract_repository_from_prompt(text))
     has_delivery = bool(re.search(
-        r"\\b(pull\\s+request|pull-request|\\bpr\\b|new\\s+branch|create\\s+(?:a\\s+)?branch)\\b",
+        r"\b(pull\s+request|pull-request|\bpr\b|new\s+branch|create\s+(?:a\s+)?branch)\b",
         text, re.I,
     ))
     return has_action and has_target and (has_repository or has_delivery)
