@@ -240,6 +240,33 @@ class AgentBuildSpecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no-change placeholder"):
             parse_build_spec(raw)
 
+    def test_rejects_placeholder_content_disguised_as_source_file(self):
+        raw = json.dumps({
+            "title": "No code changes required",
+            "summary": "The existing project already satisfies the described requirements.",
+            "files": [{
+                "path": "src/placeholder.ts",
+                "content": "// Placeholder file added to satisfy the response format.\\n"
+                           "// No functional changes are made in this file."
+            }],
+        })
+        task = (
+            "Implement a real light/dark theme toggle in the existing website. "
+            "Persist the selected theme in localStorage and restore it after reload."
+        )
+        with self.assertRaisesRegex(ValueError, "no-change claim or placeholder content"):
+            parse_build_spec(raw, task_context=task)
+
+    def test_rejects_no_change_claim_even_with_source_extension(self):
+        raw = json.dumps({
+            "title": "No changes required",
+            "summary": "The existing project already implements the requested feature.",
+            "files": [{"path": "src/app.js", "content": "export const unchanged = true;"}],
+        })
+        task = "Implement a real theme toggle in the website."
+        with self.assertRaisesRegex(ValueError, "no-change claim or placeholder content"):
+            parse_build_spec(raw, task_context=task)
+
     def test_accepts_application_build_with_source_files(self):
         raw = json.dumps({
             "title": "Build ProjectFlow Task Manager",

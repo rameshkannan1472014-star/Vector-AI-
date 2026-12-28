@@ -542,12 +542,34 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
     placeholder_only = bool(paths) and all(
         path.rsplit("/", 1)[-1] in placeholder_names for path in paths
     )
-    if placeholder_only and not docs_task:
+    # Reject placeholder content even when the model disguises it with a source-code
+    # extension (for example src/placeholder.ts). Also reject model claims that no
+    # implementation is needed: generated output cannot certify its own completeness.
+    placeholder_content_patterns = (
+        r"placeholder file added to satisfy",
+        r"no functional changes are made",
+        r"no code changes required",
+        r"no modifications? to the source code (?:are )?necessary",
+        r"existing project already (?:satisfies|implements|meets)",
+        r"no changes (?:are )?(?:needed|required|necessary)",
+    )
+    placeholder_content = any(
+        re.search(pattern, str(item.get("content") or ""), re.I)
+        for item in files for pattern in placeholder_content_patterns
+    )
+    no_change_claim = bool(re.search(
+        r"\b(?:no code changes required|no changes required|no changes needed|"
+        r"nothing to implement|already satisfies the requirements)\b",
+        str(title or "") + "\n" + str(summary or ""),
+        re.I,
+    ))
+    if (placeholder_only or placeholder_content or no_change_claim) and not docs_task:
         raise ValueError(
-            "Implementation coverage failed: the coding model returned a no-change placeholder "
-            "instead of an implementation. No branch or pull request was created. "
-            "Inspect the existing source and either make the requested change or report verified "
-            "evidence that the feature already exists; never upload a placeholder file."
+            "Implementation coverage failed: the coding model returned a no-change claim "
+            "or placeholder content instead of verifiable implementation changes. "
+            "No branch or pull request was created. Inspect the existing source and make "
+            "the requested change; do not upload placeholder files or claim completion "
+            "without implementation evidence."
         )
     if documentation_only and implementation_task and not docs_task:
         raise ValueError(
