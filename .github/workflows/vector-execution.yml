@@ -146,7 +146,7 @@ jobs:
                       if "test" not in scripts:
                           errors.append("TypeScript test files detected but package.json has no test script; tests were not executed.")
                       else:
-                          run("TypeScript project test suite", ["npm", "test", "--", "--runInBand"], 600)
+                          run("TypeScript project test suite", ["npm", "test", "--if-present"], 600)
 
           # Always check standalone JavaScript, including projects without package.json.
           for path in js_files:
