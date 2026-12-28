@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from typing import Any
+from datetime import datetime
 
 MAX_FILES = 12
 MAX_FILE_CHARS = 100_000
@@ -595,6 +596,78 @@ def wait_for_github_checks(
             "checks": [],
             "message": "Could not read GitHub checks: " + type(exc).__name__,
         }
+
+
+
+EXECUTION_CONTROL_REPOSITORY = os.getenv(
+    "VECTOR_EXECUTION_REPOSITORY", "rameshkannan1472014-star/Vector-AI-"
+)
+
+
+def run_isolated_project_checks(
+    repository: str, branch: str, token: str, timeout_seconds: int = 45
+) -> dict[str, Any]:
+    """Dispatch public same-owner project checks to an ephemeral GitHub runner."""
+    repository = _normalize_repository_name(repository)
+    if not repository or not token:
+        return {"status": "not_started", "message": "A valid repository and GitHub session are required."}
+    if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch or "") or ".." in branch:
+        return {"status": "not_started", "message": "The target branch name is invalid."}
+    try:
+        target = _github_call(token, "GET", "/repos/" + repository)
+        if target.get("private"):
+            return {"status": "unsupported_private", "message": "The isolated runner currently supports public repositories only; private-repository checkout needs a scoped GitHub App token."}
+        account = _github_call(token, "GET", "/user")
+        login = str(account.get("login") or "")
+        if not login or repository.split("/", 1)[0].casefold() != login.casefold():
+            return {"status": "unsupported_owner", "message": "The first runner version only accepts public repositories owned by the signed-in GitHub account."}
+        started = time.time()
+        control_repo = _normalize_repository_name(EXECUTION_CONTROL_REPOSITORY)
+        if not control_repo:
+            return {"status": "unavailable", "message": "The execution control repository is not configured."}
+        endpoint = "/repos/" + control_repo + "/actions/workflows/vector-execution.yml/dispatches"
+        _github_call(token, "POST", endpoint, {"ref": "main", "inputs": {"repository": repository, "ref": branch}})
+        deadline = time.time() + max(5, min(int(timeout_seconds), 60))
+        matched = None
+        while time.time() < deadline:
+            data = _github_call(token, "GET", "/repos/" + control_repo + "/actions/workflows/vector-execution.yml/runs?event=workflow_dispatch&branch=main&per_page=10")
+            for run in data.get("workflow_runs") or []:
+                title = str(run.get("display_title") or run.get("name") or "")
+                actor = str((run.get("actor") or {}).get("login") or "")
+                if repository + "@" + branch in title and actor.casefold() == login.casefold():
+                    try:
+                        created = datetime.fromisoformat(str(run.get("created_at") or "").replace("Z", "+00:00")).timestamp()
+                    except (TypeError, ValueError):
+                        created = 0
+                    if created >= started - 15:
+                        matched = run
+                        break
+            if matched:
+                break
+            time.sleep(3)
+        workflow_url = "https://github.com/" + control_repo + "/actions/workflows/vector-execution.yml"
+        if not matched:
+            return {"status": "dispatched", "message": "The isolated job was dispatched; its run is not visible yet.", "workflow_url": workflow_url}
+        run_status = str(matched.get("status") or "queued")
+        conclusion = str(matched.get("conclusion") or "")
+        run_url = str(matched.get("html_url") or workflow_url)
+        if run_status == "completed":
+            status = "passed" if conclusion == "success" else "failed"
+            message = "Isolated project checks completed successfully." if status == "passed" else "Isolated project checks failed; open the workflow run for details."
+        else:
+            status = "running"
+            message = "Isolated project checks are still running; the final result is not available yet."
+        return {"status": status, "message": message, "workflow_url": run_url, "run_id": matched.get("id")}
+    except Exception as exc:
+        detail = str(exc)
+        if "403" in detail or "Resource not accessible" in detail:
+            message = "GitHub did not grant Actions workflow-dispatch permission to this session. Existing repository CI checks are still reported separately."
+        elif "404" in detail:
+            message = "The isolated execution workflow is unavailable or this GitHub session cannot access it yet."
+        else:
+            message = "The isolated execution job could not be started: " + type(exc).__name__ + ". Existing repository CI checks are still reported separately."
+        return {"status": "unavailable", "message": message}
+
 
 def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[str, Any], token: str) -> dict[str, Any]:
     validation = validate_generated_files(spec.get("files") or [])
