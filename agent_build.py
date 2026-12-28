@@ -408,7 +408,7 @@ def read_repository_context(token: str, repository: str, max_files: int = 8, max
     return {"default_branch": branch, "files": documents}
 
 
-def parse_build_spec(raw: str) -> dict[str, Any]:
+def parse_build_spec(raw: str, task_context: str = "") -> dict[str, Any]:
     text = (raw or "").strip()
     fence = chr(96) * 3
     if text.startswith(fence):
@@ -469,7 +469,7 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
         normalized.append({"path": path, "content": body})
     title = str(spec.get("title") or "Vector AI generated project update").strip()[:120]
     summary = str(spec.get("summary") or "").strip()[:4000]
-    validate_task_implementation_coverage(title, summary, normalized)
+    validate_task_implementation_coverage(title, summary, normalized, task_context=task_context)
     return {
         "title": title,
         "summary": summary,
@@ -478,14 +478,14 @@ def parse_build_spec(raw: str) -> dict[str, Any]:
     }
 
 
-def validate_task_implementation_coverage(title: str, summary: str, files: list[dict[str, Any]]) -> dict[str, Any]:
-    """Reject documentation-only output when the proposed change is an application/code build."""
-    description = (str(title or "") + "\n" + str(summary or "")).lower()
+def validate_task_implementation_coverage(title: str, summary: str, files: list[dict[str, Any]], task_context: str = "") -> dict[str, Any]:
+    """Reject documentation-only output using both the model response and the original user task."""
+    description = (str(title or "") + "\n" + str(summary or "") + "\n" + str(task_context or "")).lower()
     paths = [str(item.get("path") or "").lower() for item in files]
     documentation_only = bool(paths) and all(
         path.endswith((".md", ".txt", ".rst", ".adoc")) for path in paths
     )
-    docs_task = bool(re.search(
+    documentation_intent = bool(re.search(
         r"\b(documentation|readme|docs?[- ]only|spelling|typo|write[- ]up|user guide)\b",
         description,
     ))
@@ -494,6 +494,10 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
         r"task manager|crud|dashboard|software|feature|service|endpoint|database|game|calculator)\b",
         description,
     ))
+    # Mentioning README/documentation as one deliverable must not downgrade an app build
+    # into a docs-only task. Explicit docs-only requests have documentation intent but
+    # no implementation intent.
+    docs_task = documentation_intent and not implementation_task
     if documentation_only and implementation_task and not docs_task:
         raise ValueError(
             "Implementation coverage failed: this request describes a software/application change, "
