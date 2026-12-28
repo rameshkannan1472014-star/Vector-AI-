@@ -121,6 +121,17 @@ class AgentBuildSpecTests(unittest.TestCase):
     def test_preflight_rejects_invalid_json(self):
         result = validate_generated_files([{"path": "settings.json", "content": "{bad json}"}])
         self.assertFalse(result["passed"])
+
+    def test_rejects_truncated_json_without_partial_files(self):
+        raw = '{"title":"Partial build","files":[{"path":"app.js","content":"const x = 1;'
+        with self.assertRaisesRegex(ValueError, "incomplete or invalid JSON"):
+            parse_build_spec(raw)
+
+    def test_accepts_json_with_trailing_model_explanation(self):
+        raw = '{"title":"Build","files":[{"path":"app.js","content":"const x = 1;"}]}\\nCompleted.'
+        result = parse_build_spec(raw)
+        self.assertEqual(result["files"][0]["path"], "app.js")
+
     def test_parses_plain_json(self):
         result = parse_build_spec(json.dumps({
             "title": "Add calculator",
