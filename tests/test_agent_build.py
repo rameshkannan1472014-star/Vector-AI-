@@ -128,7 +128,7 @@ class AgentBuildSpecTests(unittest.TestCase):
             parse_build_spec(raw)
 
     def test_accepts_json_with_trailing_model_explanation(self):
-        raw = '{"title":"Build","files":[{"path":"app.js","content":"const x = 1;"}]}\\nCompleted.'
+        raw = '{"title":"Build","files":[{"path":"app.js","content":"const x = 1;"}]}\nCompleted.'
         result = parse_build_spec(raw)
         self.assertEqual(result["files"][0]["path"], "app.js")
 
