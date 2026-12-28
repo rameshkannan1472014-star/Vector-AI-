@@ -98,6 +98,11 @@ class KnowledgeRetrievalTests(unittest.TestCase):
         self.assertIn("https://docs.example/depends", result)
         self.assertIn("Depends() injects dependencies", result)
 
+    def test_chunking_splits_at_actual_newlines(self):
+        source = "A" * 350 + "\n" + "B" * 350
+        chunks = coding_knowledge._split_into_chunks(source, chunk_chars=500, overlap=50)
+        self.assertEqual(len(chunks[0]), 350)
+
     def test_database_only_answer_requires_strong_match_and_cites_source(self):
         row = {
             "source_type": "docs",
