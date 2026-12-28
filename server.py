@@ -2911,8 +2911,9 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     for item in context_files
                 )
                 build_prompt = (
-                    "You are Vector AI's coding implementation agent. Return ONLY one valid JSON object "
+                    "You are Vector AI's coding implementation agent. You MUST implement the user's task by returning at least one complete, non-empty file. An empty files array is a failed response. Return ONLY one valid JSON object "
                     'with this shape: {"title":"...","summary":"...","tests_summary":"...","files":[{"path":"relative/path","content":"complete file contents"}]}. '
+                    "The files array MUST contain 1 to 12 actual files with complete non-empty contents; never return files: []. If no code changes are needed, explain that in summary but still do not fabricate a build. "
                     "The repository below is the verified existing project. Read its structure and conventions before editing. "
                     "Generate only the files needed for this task; preserve existing behavior and UI. "
                     "Include automated tests when practical. Never claim tests have already run. Do not modify .github/workflows, "
@@ -2971,12 +2972,24 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     if not recoverable:
                         raise
                     logger.warning("Build specification was invalid or truncated; retrying once in JSON mode: %s", str(generation_error)[:240])
+                    # Use a compact, task-preserving recovery prompt rather than repeating
+                    # the full repository snapshot and long knowledge excerpts. This avoids
+                    # another empty files=[] response caused by a bloated context.
                     retry_prompt = (
-                        build_prompt
-                        + "\n\nRECOVERY RETRY: The previous response was incomplete or invalid. "
-                        "Regenerate the complete build specification from the original task. "
-                        "Return exactly one valid JSON object with title, summary, files, and tests_summary. "
-                        "Keep the implementation focused, include complete file contents, and do not use Markdown fences."
+                        "You are Vector AI's repository coding agent. The first attempt returned no usable files. "
+                        "Now implement the task and return ONLY valid JSON. The files array is REQUIRED, "
+                        "must contain at least one real file, and must never be empty. "
+                        'Schema: {"title":"...","summary":"...","tests_summary":"...","files":[{"path":"relative/path","content":"complete non-empty file contents"}]}. '
+                        "Do not return Markdown, explanations, placeholders, or files:[]. "
+                        "\\nREPOSITORY: " + selected_repo
+                        + "\\nTASK: " + build_prompt_text[:10000]
+                        + "\\nRELEVANT EXISTING FILES (abbreviated):\\n"
+                        + source_context[:10000]
+                        + "\\nPOSTGRESQL KNOWLEDGE (abbreviated):\\n"
+                        + (knowledge_context or "No matching approved-document excerpts.")
+                        + "\\nSTRUCTURED BRAIN KNOWLEDGE (abbreviated):\\n"
+                        + (structured_brain_context or "No matching structured references.")
+                        + "\\nReturn complete, minimal files implementing the task."
                     )
                     raw_spec = await asyncio.to_thread(
                         generate_groq_coding_response, retry_prompt, 8000, True
