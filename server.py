@@ -2921,7 +2921,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     "REPOSITORY: " + selected_repo + "\nDEFAULT BRANCH: "
                     + str(repository_context.get("default_branch") or "unknown")
                     + "\nEXISTING SOURCE SNAPSHOT:\n" + (source_context or "No readable source files were returned.")
-                    + "\n\nUSER TASK:\n" + request.prompt[:24000]
+                    + "\n\nUSER TASK:\n" + build_prompt_text[:24000]
                 )
                 # Repository coding builds consult both PostgreSQL knowledge stores first.
                 # Groq generates code; PostgreSQL supplies retrieved expertise and references.
