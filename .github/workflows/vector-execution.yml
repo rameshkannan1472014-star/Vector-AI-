@@ -48,7 +48,6 @@ jobs:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.ref }}
           fetch-depth: 1
-          token: ""
           persist-credentials: false
 
       - name: Set up Python
