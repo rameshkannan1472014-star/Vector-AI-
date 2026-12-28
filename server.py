@@ -2868,6 +2868,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
             extract_repository_from_prompt,
             read_repository_context,
             parse_build_spec,
+            build_spec_repair_prompt,
             publish_build_as_pull_request,
             validate_generated_files,
             wait_for_github_checks,
@@ -2975,21 +2976,13 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     # Use a compact, task-preserving recovery prompt rather than repeating
                     # the full repository snapshot and long knowledge excerpts. This avoids
                     # another empty files=[] response caused by a bloated context.
-                    retry_prompt = (
-                        "You are Vector AI's repository coding agent. The first attempt returned no usable files. "
-                        "Now implement the task and return ONLY valid JSON. The files array is REQUIRED, "
-                        "must contain at least one real file, and must never be empty. "
-                        'Schema: {"title":"...","summary":"...","tests_summary":"...","files":[{"path":"relative/path","content":"complete non-empty file contents"}]}. '
-                        "Do not return Markdown, explanations, placeholders, or files:[]. "
-                        "\\nREPOSITORY: " + selected_repo
-                        + "\\nTASK: " + build_prompt_text[:10000]
-                        + "\\nRELEVANT EXISTING FILES (abbreviated):\\n"
-                        + source_context[:10000]
-                        + "\\nPOSTGRESQL KNOWLEDGE (abbreviated):\\n"
-                        + (knowledge_context or "No matching approved-document excerpts.")
-                        + "\\nSTRUCTURED BRAIN KNOWLEDGE (abbreviated):\\n"
-                        + (structured_brain_context or "No matching structured references.")
-                        + "\\nReturn complete, minimal files implementing the task."
+                    retry_prompt = build_spec_repair_prompt(
+                        repository=selected_repo,
+                        task_context=build_prompt_text,
+                        source_context=source_context,
+                        failure_reason=str(generation_error),
+                        knowledge_context=knowledge_context,
+                        structured_brain_context=structured_brain_context,
                     )
                     raw_spec = await asyncio.to_thread(
                         generate_groq_coding_response, retry_prompt, 8000, True

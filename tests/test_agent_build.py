@@ -3,7 +3,7 @@ import json
 import unittest
 
 from unittest.mock import patch
-from agent_build import parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
+from agent_build import build_spec_repair_prompt, parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -121,6 +121,29 @@ class AgentBuildSpecTests(unittest.TestCase):
     def test_preflight_rejects_invalid_json(self):
         result = validate_generated_files([{"path": "settings.json", "content": "{bad json}"}])
         self.assertFalse(result["passed"])
+
+
+    def test_repair_prompt_explains_documentation_only_coverage_failure(self):
+        prompt = build_spec_repair_prompt(
+            "octocat/demo",
+            "Implement a real theme toggle in the website.",
+            "EXISTING FILE: index.html\\n<button id='theme-toggle'>Theme</button>",
+            "Implementation coverage failed: generated files contain documentation only.",
+            "Relevant CSS and JavaScript references.",
+            "Structured theme implementation guidance.",
+        )
+        self.assertIn("documentation only", prompt)
+        self.assertIn("ORIGINAL USER TASK", prompt)
+        self.assertIn("EXISTING REPOSITORY SOURCE SNAPSHOT", prompt)
+        self.assertIn("actual application source", prompt)
+        self.assertIn("octocat/demo", prompt)
+        self.assertIn("POSTGRESQL CODING KNOWLEDGE", prompt)
+
+    def test_repair_prompt_requires_real_files_and_blocks_placeholders(self):
+        prompt = build_spec_repair_prompt("octocat/demo", "Build a website.", "", "No source file generated.")
+        self.assertIn("at least one real file", prompt)
+        self.assertIn("no-change placeholders", prompt)
+        self.assertIn("README-only output", prompt)
 
     def test_rejects_truncated_json_without_partial_files(self):
         raw = '{"title":"Partial build","files":[{"path":"app.js","content":"const x = 1;'
