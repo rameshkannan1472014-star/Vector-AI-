@@ -26,15 +26,37 @@ BLOCKED_PARTS = {".git", ".github/workflows", "__pycache__", "node_modules"}
 BLOCKED_NAMES = {".env", ".env.local", ".env.production", "secrets.json", "id_rsa"}
 
 
+def resolve_chat_build_prompt(prompt: str, history: list[dict[str, Any]] | None = None) -> str:
+    """Carry an explicit coding task across a repository-selection follow-up."""
+    current = str(prompt or "").strip()
+    if is_chat_build_request(current):
+        return current
+    current_repo = extract_repository_from_prompt(current)
+    if not current_repo:
+        return current
+    previous_user_messages = [
+        str(item.get("content") or "").strip()
+        for item in (history or [])[-12:]
+        if isinstance(item, dict) and item.get("role") == "user"
+    ]
+    for previous in reversed(previous_user_messages):
+        if not previous or previous == current:
+            continue
+        combined = previous + "\n\nSelected repository: " + current_repo
+        if is_chat_build_request(combined):
+            return combined
+    return current
+
+
 def is_chat_build_request(prompt: str) -> bool:
-    """Route repository-named coding tasks from chat, or explicit PR requests."""
+    """Route repository-targeted implementation requests from chat."""
     text = prompt or ""
     has_action = bool(re.search(
-        r"\b(build|create|generate|implement|make|fix|repair|update|modify|add|write|refactor)\b",
+        r"\b(build|create|generate|implement|make|fix|repair|update|modify|add|write|refactor|develop|code)\b",
         text, re.I,
     ))
     has_target = bool(re.search(
-        r"\b(app|application|website|web\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program|page|site|component|function|module|database|service|endpoint|bot|extension|library|plugin|mobile|desktop|login|auth|authentication|oauth)\b",
+        r"\b(app|application|website|web\s+app|project|calculator|game|software|tool|code|feature|api|backend|frontend|script|bug|error|file|program|page|site|component|function|module|database|service|endpoint|bot|extension|library|plugin|mobile|desktop|login|auth|authentication|oauth|task\s+manager|crud|dashboard|system)\b",
         text, re.I,
     ))
     has_repository = bool(extract_repository_from_prompt(text))
