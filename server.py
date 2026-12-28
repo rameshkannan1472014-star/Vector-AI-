@@ -2864,6 +2864,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
         # A repository is selected per task; Vector does not require a saved default.
         from agent_build import (
             is_chat_build_request,
+            resolve_chat_build_prompt,
             extract_repository_from_prompt,
             read_repository_context,
             parse_build_spec,
@@ -2872,11 +2873,14 @@ If the user asks for a diagram, provide a simple diagram when useful.
             wait_for_github_checks,
             run_isolated_project_checks,
         )
-        if answer is None and is_chat_build_request(request.prompt) and not request.images:
+        # Chat is the coding interface: retain the original task when the user
+        # answers a repository clarification with only owner/repository.
+        build_prompt_text = resolve_chat_build_prompt(request.prompt, request.history)
+        if answer is None and is_chat_build_request(build_prompt_text) and not request.images:
             github_token = _current_request_token.get() or ""
             if not github_token:
                 raise RuntimeError("GitHub sign-in has expired. Sign in with GitHub and try again.")
-            selected_repo = extract_repository_from_prompt(request.prompt)
+            selected_repo = extract_repository_from_prompt(build_prompt_text)
             if not selected_repo:
                 repo_data = await asyncio.to_thread(
                     _vector_github_api,
@@ -2928,10 +2932,10 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     from coding_knowledge import retrieve_knowledge_context
                     from brain_ingestion import retrieve_structured_brain_context
                     knowledge_context = await asyncio.to_thread(
-                        retrieve_knowledge_context, request.prompt, limit=8, max_chars=12000
+                        retrieve_knowledge_context, build_prompt_text, limit=8, max_chars=12000
                     )
                     structured_brain_context = await asyncio.to_thread(
-                        retrieve_structured_brain_context, request.prompt, limit=8, max_chars=8000
+                        retrieve_structured_brain_context, build_prompt_text, limit=8, max_chars=8000
                     )
                     knowledge_reference_count = (
                         len(re.findall(r"(?m)^\[[^\]]+\]\s+", knowledge_context or ""))
@@ -2988,7 +2992,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         "Do not claim tests ran. Do not weaken or remove the checks. "
                         "\nVALIDATION ERRORS:\n" + "\n".join(validation["errors"][:12])
                         + "\n\nCURRENT BUILD JSON:\n" + json.dumps(build_spec, ensure_ascii=False)[:260000]
-                        + "\n\nORIGINAL TASK:\n" + request.prompt[:12000]
+                        + "\n\nORIGINAL TASK:\n" + build_prompt_text[:12000]
                     )
                     raw_spec = await asyncio.to_thread(
                         generate_groq_coding_response, repair_prompt, 8000, True
