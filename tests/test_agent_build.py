@@ -188,6 +188,23 @@ class AgentBuildSpecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "documentation only"):
             parse_build_spec(raw)
 
+    def test_rejects_no_changes_placeholder_for_application_task(self):
+        raw = json.dumps({
+            "title": "No code changes required",
+            "summary": "The existing implementation already meets the specifications.",
+            "files": [{
+                "path": "README_NO_CHANGES.md",
+                "content": "# No Changes Required\\nNo source files were modified."
+            }],
+        })
+        task = (
+            "Build a complete Task Manager web application using Node.js, Express and SQLite. "
+            "Implement CRUD, search, filtering, pagination, validation, persistence and tests. "
+            "Include a README as one deliverable."
+        )
+        with self.assertRaisesRegex(ValueError, "documentation only"):
+            parse_build_spec(raw, task_context=task)
+
     def test_accepts_application_build_with_source_files(self):
         raw = json.dumps({
             "title": "Build ProjectFlow Task Manager",
