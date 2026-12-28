@@ -141,7 +141,7 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_repair_prompt_requires_real_files_and_blocks_placeholders(self):
         prompt = build_spec_repair_prompt("octocat/demo", "Build a website.", "", "No source file generated.")
-        self.assertIn("complete, non-empty implementation file", prompt)
+        self.assertIn("at least one real file", prompt)
         self.assertIn("no-change placeholders", prompt)
         self.assertIn("README-only output", prompt)
 
