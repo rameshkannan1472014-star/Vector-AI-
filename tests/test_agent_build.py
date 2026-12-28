@@ -202,7 +202,7 @@ class AgentBuildSpecTests(unittest.TestCase):
             "Implement CRUD, search, filtering, pagination, validation, persistence and tests. "
             "Include a README as one deliverable."
         )
-        with self.assertRaisesRegex(ValueError, "documentation only"):
+        with self.assertRaisesRegex(ValueError, "no-change placeholder|documentation only"):
             parse_build_spec(raw, task_context=task)
 
     def test_rejects_no_changes_needed_placeholder_without_task_context(self):
