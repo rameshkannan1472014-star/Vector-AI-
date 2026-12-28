@@ -423,9 +423,9 @@ def build_spec_repair_prompt(
         "Do not repeat the rejected response or explain the error. "
         "Return ONLY one valid JSON object using this schema: "
         '{"title":"...","summary":"...","tests_summary":"...","files":[{"path":"relative/path","content":"complete file contents"}]}. '
-        "The files array is mandatory and must contain at least one complete, non-empty implementation file. "
+        "The files array is mandatory and must contain at least one real file with complete, non-empty implementation content. "
         "Treat the failure reason below as a hard requirement. "
-        "For an implementation task, documentation alone is not an implementation: modify the real application source, "
+        "For an implementation task, documentation alone is not an implementation: modify the actual application source, "
         "configuration where needed, and relevant tests. Read the supplied source snapshot, identify the actual "
         "entry points and existing conventions, and return complete replacement contents for every changed file. "
         "Do not claim a feature already exists unless the supplied source proves it; if it already exists, "
