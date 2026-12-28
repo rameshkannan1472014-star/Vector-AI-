@@ -90,7 +90,7 @@ def _split_into_chunks(content: str, chunk_chars: int = 1200, overlap: int = 160
     while start < len(text):
         end = min(len(text), start + chunk_chars)
         if end < len(text):
-            boundary = text.rfind("\\n", start + chunk_chars // 2, end)
+            boundary = text.rfind("\n", start + chunk_chars // 2, end)
             if boundary > start:
                 end = boundary
         piece = text[start:end].strip()
@@ -775,8 +775,6 @@ def retrieve_knowledge_context(query: str, limit: int = 5, max_chars: int = 9000
     # Try semantic retrieval first when a compatible embedding provider is configured.
     # If pgvector or the provider is unavailable, continue with PostgreSQL lexical search.
     semantic_context = _retrieve_vector_chunks(query, limit=limit, max_chars=max_chars)
-    if semantic_context:
-        return semantic_context
 
     # plainto_tsquery handles natural-language questions; ILIKE keeps exact
     # programming identifiers such as Depends(), useState, and snake_case searchable.
@@ -813,7 +811,7 @@ def retrieve_knowledge_context(query: str, limit: int = 5, max_chars: int = 9000
             _ensure_schema(conn)
             rows = conn.execute(sql, params).fetchall()
         if not rows:
-            return ""
+            return semantic_context[:max_chars] if semantic_context else ""
 
         chunks = [
             "APPROVED CODING KNOWLEDGE REFERENCES (retrieved from Vector's PostgreSQL knowledge store):",
@@ -841,7 +839,24 @@ def retrieve_knowledge_context(query: str, limit: int = 5, max_chars: int = 9000
             included += 1
             if included >= max(1, min(int(limit), 8)):
                 break
-        return "\n".join(chunks) if included else ""
+        lexical_context = "\n".join(chunks) if included else ""
+        if not semantic_context:
+            return lexical_context
+        if not lexical_context:
+            return semantic_context[:max_chars]
+
+        # Combine semantic similarity with exact identifier/full-text matches.
+        # Skip lexical documents already represented in the semantic excerpts.
+        import re
+        semantic_urls = set(re.findall(r"URL:\s*(https?://[^\s]+)", semantic_context))
+        merged = semantic_context
+        for item in chunks[2:]:
+            match = re.search(r"URL:\s*(https?://[^\s]+)", item)
+            if match and match.group(1) in semantic_urls:
+                continue
+            if len(merged) + len(item) + 2 <= max_chars:
+                merged += "\n\n" + item
+        return merged[:max_chars]
     except Exception:
         # Retrieval is optional: database hiccups must not take down normal chat.
-        return ""
+        return semantic_context[:max_chars] if semantic_context else ""

@@ -73,6 +73,36 @@ class KnowledgeRetrievalTests(unittest.TestCase):
         # Catch SQL placeholder/parameter drift before it reaches PostgreSQL.
         self.assertEqual(select_sql.count("%s"), len(params))
 
+    def test_semantic_and_lexical_results_are_combined(self):
+        row = {
+            "source_type": "docs",
+            "title": "FastAPI Depends reference",
+            "url": "https://docs.example/depends",
+            "content": "Depends() injects dependencies into a path operation.",
+            "language": "python",
+            "framework": "FastAPI",
+            "topic": "dependency injection",
+            "license_name": "MIT",
+        }
+        connection = FakeConnection([row])
+        semantic = (
+            "SEMANTICALLY MATCHED APPROVED CODING KNOWLEDGE (pgvector):\n"
+            "URL: https://semantic.example/async\nExcerpt: async database sessions"
+        )
+        with (
+            patch.object(coding_knowledge, "_retrieve_vector_chunks", return_value=semantic),
+            patch.object(coding_knowledge, "_connect", return_value=connection),
+        ):
+            result = coding_knowledge.retrieve_knowledge_context("FastAPI Depends()")
+        self.assertIn("https://semantic.example/async", result)
+        self.assertIn("https://docs.example/depends", result)
+        self.assertIn("Depends() injects dependencies", result)
+
+    def test_chunking_splits_at_actual_newlines(self):
+        source = "A" * 350 + "\n" + "B" * 350
+        chunks = coding_knowledge._split_into_chunks(source, chunk_chars=500, overlap=50)
+        self.assertEqual(len(chunks[0]), 350)
+
     def test_database_only_answer_requires_strong_match_and_cites_source(self):
         row = {
             "source_type": "docs",

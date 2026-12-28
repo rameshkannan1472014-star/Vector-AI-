@@ -38,6 +38,17 @@ FRAMEWORKS = [
     ("docker/docs", "Docker", "DevOps", ("get-started", "manuals", "build", "compose", "security")),
     ("kubernetes/website", "Kubernetes", "DevOps", ("concepts", "tasks", "tutorial", "security", "cluster")),
     ("OWASP/CheatSheetSeries", "OWASP Security", "Security", ("cheatsheets", "authentication", "authorization", "input_validation", "session_management")),
+    # Additional official documentation repositories. Each repository's live
+    # SPDX licence is checked by collect() before any content is ingested.
+    ("golang/go", "Go", "Go", ("doc", "tutorial", "effective", "modules", "testing")),
+    ("vuejs/docs", "Vue", "JavaScript", ("guide", "tutorial", "components", "reactivity", "typescript")),
+    ("angular/angular", "Angular", "TypeScript", ("guide", "tutorial", "components", "routing", "forms")),
+    ("sveltejs/svelte.dev", "Svelte", "JavaScript", ("docs", "tutorial", "state", "runes", "components")),
+    ("laravel/docs", "Laravel", "PHP", ("installation", "routing", "eloquent", "validation", "authentication")),
+    ("symfony/symfony-docs", "Symfony", "PHP", ("controller", "doctrine", "forms", "security", "routing")),
+    ("spring-projects/spring-boot", "Spring Boot", "Java", ("documentation", "web", "data", "security", "testing")),
+    ("vitejs/vite", "Vite", "JavaScript", ("guide", "features", "config", "build", "plugins")),
+    ("prisma/docs", "Prisma", "TypeScript", ("orm", "schema", "client", "migrate", "postgresql")),
 ]
 
 def get_bytes(url: str, accept: str = "application/vnd.github+json", cap: int = 5_000_000) -> bytes:
