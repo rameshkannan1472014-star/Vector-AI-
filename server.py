@@ -1050,7 +1050,42 @@ def generate_ai_response(
         except concurrent.futures.TimeoutError:
             logger.warning("Gemini call timed out after %ss; treating as capacity error.", _gemini_timeout_seconds)
             raise RuntimeError("Gemini timed out.") from None
-        except Exception:
+        except Exception as gemini_error:
+            # A transient Gemini outage must not take ordinary text chat offline.
+            # Never use this path for authenticated GitHub tool calls or image
+            # requests, because Groq cannot safely complete those workflows.
+            status = getattr(gemini_error, "code", None) or getattr(gemini_error, "status_code", None)
+            response_obj = getattr(gemini_error, "response", None)
+            status = status or getattr(response_obj, "status_code", None)
+            try:
+                transient_service_error = int(status) in {500, 502, 503, 504}
+            except (TypeError, ValueError):
+                transient_service_error = any(
+                    marker in str(gemini_error).lower()
+                    for marker in ("500 internal", "502 bad gateway", "503 unavailable", "504 gateway")
+                )
+            if (
+                transient_service_error
+                and not include_github_tool
+                and not images
+                and os.getenv("GROQ_API_KEY", "").strip()
+            ):
+                logger.warning(
+                    "Gemini is temporarily unavailable (status=%s); falling back to Groq for ordinary text chat.",
+                    status or "unknown",
+                )
+                try:
+                    fallback_answer = generate_groq_coding_response(prompt, max_tokens)
+                    return (
+                        "Gemini is temporarily busy, so Vector answered using its backup model. "
+                        + fallback_answer
+                    )
+                except Exception as fallback_error:
+                    logger.exception("Groq backup also failed after Gemini service outage.")
+                    raise RuntimeError(
+                        "Gemini is temporarily unavailable and the backup model also failed: "
+                        + str(fallback_error)[:300]
+                    ) from fallback_error
             raise
         # Handle Gemini function/tool calls: execute github_edit_file and feed the
         # result back so the model can give a final natural-language answer.
