@@ -2933,7 +2933,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 # Search using both the requested feature and the real repository
                 # snapshot. This helps retrieval find the project's actual framework,
                 # language, dependencies, existing APIs, and related implementation patterns.
-                knowledge_query = "\\n".join([
+                knowledge_query = "\n".join([
                     "USER TASK:",
                     build_prompt_text[:12000],
                     "SELECTED REPOSITORY:",
