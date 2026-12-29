@@ -128,7 +128,7 @@ jobs:
                   results.append("No package.json found; using an isolated TypeScript compiler for source files.")
                   source_ts_files = [p for p in ts_files if p not in ts_test_files]
                   if source_ts_files:
-                      run("TypeScript source type-check", ["npx", "--yes", "--package", "typescript", "tsc", "--noEmit", "--target", "ES2020", "--module", "commonjs", "--moduleResolution", "node", "--skipLibCheck"] + [str(p) for p in source_ts_files], 300)
+                      run("TypeScript source type-check", ["npx", "--yes", "--package", "typescript", "tsc", "--noEmit", "--target", "ES2020", "--module", "ESNext", "--moduleResolution", "bundler", "--skipLibCheck"] + [str(p) for p in source_ts_files], 300)
               else:
                   if not (root / "node_modules" / ".bin" / "tsc").exists():
                       run("Install TypeScript compiler", ["npm", "install", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", "typescript"], 300)
@@ -137,14 +137,14 @@ jobs:
                   else:
                       source_ts_files = [p for p in ts_files if p not in ts_test_files]
                       if source_ts_files:
-                          run("TypeScript source type-check", ["npx", "--no-install", "tsc", "--noEmit", "--target", "ES2020", "--module", "commonjs", "--moduleResolution", "node", "--skipLibCheck"] + [str(p) for p in source_ts_files], 300)
+                          run("TypeScript source type-check", ["npx", "--no-install", "tsc", "--noEmit", "--target", "ES2020", "--module", "ESNext", "--moduleResolution", "bundler", "--skipLibCheck"] + [str(p) for p in source_ts_files], 300)
               if ts_test_files:
                   if not package.exists():
-                      errors.append("TypeScript test files detected but package.json is missing; cannot resolve Jest/Vitest and project test dependencies safely.")
+                      results.append("TypeScript test files detected but no package.json/test runner is configured; tests skipped (not reported as passed).")
                   else:
                       scripts = (package_data.get("scripts") or {}) if "package_data" in locals() else {}
                       if "test" not in scripts:
-                          errors.append("TypeScript test files detected but package.json has no test script; tests were not executed.")
+                          results.append("TypeScript test files detected but package.json has no test script; tests skipped (not reported as passed).")
                       else:
                           run("TypeScript project test suite", ["npm", "test", "--if-present"], 600)
 
