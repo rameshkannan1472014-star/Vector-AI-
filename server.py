@@ -1685,6 +1685,49 @@ def _groq_rate_limit_message(error: Exception) -> str:
     return "Groq temporarily rate-limited this API key." + retry_note + (" Details: " + detail[:220] if detail else "")
 
 
+def generate_gemini_coding_response(prompt: str, max_tokens: int = 6000, json_mode: bool = True) -> str:
+    """Generate repository build specifications with configured Gemini key failover."""
+    if not get_gemini_api_keys():
+        raise RuntimeError("No Gemini API keys are configured for coding builds.")
+
+    requested_tokens = max(1024, min(int(max_tokens or 6000), 8192))
+    compact_prompt = prompt[:int(os.getenv("GEMINI_BUILD_PROMPT_CHAR_LIMIT", "90000"))]
+
+    def generate(client):
+        last_error = None
+        for model_name in [DEFAULT_MODEL, *GEMINI_FALLBACK_MODELS]:
+            try:
+                config = types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    temperature=0.2,
+                    max_output_tokens=requested_tokens,
+                    response_mime_type="application/json" if json_mode else "text/plain",
+                )
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=compact_prompt,
+                    config=config,
+                )
+                answer = getattr(response, "text", None)
+                if not isinstance(answer, str) or not answer.strip():
+                    raise RuntimeError("Gemini returned an empty coding response.")
+                candidates = getattr(response, "candidates", None) or []
+                if candidates:
+                    finish_reason = getattr(candidates[0], "finish_reason", None)
+                    if str(finish_reason).upper().endswith("MAX_TOKENS"):
+                        raise RuntimeError("Gemini stopped the coding response at its output-token limit.")
+                logger.info("Repository coding build generated with Gemini model %s.", model_name)
+                return answer
+            except Exception as error:
+                last_error = error
+                if not is_gemini_key_or_capacity_error(error):
+                    raise
+                logger.warning("Gemini coding model %s unavailable; trying the next configured model.", model_name)
+        raise last_error or RuntimeError("No configured Gemini coding model could complete the request.")
+
+    return run_with_gemini_failover(generate)
+
+
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode: bool = False) -> str:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
@@ -2980,7 +3023,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
 
                 try:
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, build_prompt, 8000, True
+                        generate_gemini_coding_response, build_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                 except (ValueError, RuntimeError) as generation_error:
@@ -3004,7 +3047,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         structured_brain_context=structured_brain_context,
                     )
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, retry_prompt, 8000, True
+                        generate_gemini_coding_response, retry_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                 validation = validate_generated_files(build_spec["files"])
