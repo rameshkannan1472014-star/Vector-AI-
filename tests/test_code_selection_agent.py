@@ -66,7 +66,7 @@ class CodeSelectionAgentTests(unittest.TestCase):
             },
         ]
         connection = FakeConnection(rows)
-        with patch.object(code_selection_agent, "_connect", return_value=connection):
+        with patch.object(code_selection_agent, "_connect", return_value=connection), patch.object(code_selection_agent, "_ensure_schema"):
             result = code_selection_agent.select_code_examples(
                 "FastAPI Depends database dependency",
                 language="python",
@@ -100,7 +100,7 @@ class CodeSelectionAgentTests(unittest.TestCase):
         with patch.object(
             code_selection_agent, "_connect",
             return_value=FakeConnection([row, {**row, "id": 2}]),
-        ):
+        ), patch.object(code_selection_agent, "_ensure_schema"):
             result = code_selection_agent.select_code_examples("Python example")
         self.assertEqual(result["count"], 1)
 
