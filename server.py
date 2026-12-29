@@ -2930,14 +2930,25 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 knowledge_context = ""
                 structured_brain_context = ""
                 knowledge_reference_count = 0
+                # Search using both the requested feature and the real repository
+                # snapshot. This helps retrieval find the project's actual framework,
+                # language, dependencies, existing APIs, and related implementation patterns.
+                knowledge_query = "\\n".join([
+                    "USER TASK:",
+                    build_prompt_text[:12000],
+                    "SELECTED REPOSITORY:",
+                    selected_repo,
+                    "EXISTING PROJECT SOURCE AND DEPENDENCIES:",
+                    source_context[:12000],
+                ])[:24000]
                 try:
                     from coding_knowledge import retrieve_knowledge_context
                     from brain_ingestion import retrieve_structured_brain_context
                     knowledge_context = await asyncio.to_thread(
-                        retrieve_knowledge_context, build_prompt_text, limit=8, max_chars=12000
+                        retrieve_knowledge_context, knowledge_query, limit=8, max_chars=12000
                     )
                     structured_brain_context = await asyncio.to_thread(
-                        retrieve_structured_brain_context, build_prompt_text, limit=8, max_chars=8000
+                        retrieve_structured_brain_context, knowledge_query, limit=8, max_chars=8000
                     )
                     knowledge_reference_count = (
                         len(re.findall(r"(?m)^\[[^\]]+\]\s+", knowledge_context or ""))
@@ -2951,7 +2962,15 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     ) from knowledge_error
 
                 build_prompt += (
-                    "\n\nPOSTGRESQL CODING KNOWLEDGE REFERENCES:\n"
+                    "\n\nKNOWLEDGE-FIRST IMPLEMENTATION REQUIREMENTS:\n"
+                    "1. Convert the user's request into a concrete feature checklist before choosing an implementation. "
+                    "2. Use the retrieved PostgreSQL references and structured brain records to guide API selection, architecture, and implementation details wherever they match the task and repository. "
+                    "3. Cross-check every suggested API or dependency against the actual repository source and dependency files; do not copy examples blindly. "
+                    "4. If a required topic has no matching database reference, explicitly treat it as an uncovered knowledge gap rather than pretending a reference exists. "
+                    "5. Implement every requested feature, then add or update tests that map directly to the checklist. "
+                    "6. Do not claim the database wrote code or that tests ran; the database supplies knowledge, while the configured model generates the implementation. "
+                    "7. In the build summary and tests_summary, state which retrieved knowledge areas materially informed the implementation and which requested features were verified. "
+                    "\\n\nPOSTGRESQL CODING KNOWLEDGE REFERENCES:\\n"
                     + (knowledge_context or "No matching approved-document excerpts were found.")
                     + "\n\nSTRUCTURED POSTGRESQL BRAIN REFERENCES:\n"
                     + (structured_brain_context or "No matching structured concepts, examples, or error solutions were found.")
