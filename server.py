@@ -3063,7 +3063,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         + "\n\nORIGINAL TASK:\n" + build_prompt_text[:12000]
                     )
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, repair_prompt, 8000, True
+                        generate_gemini_coding_response, repair_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                     validation = validate_generated_files(build_spec["files"])
