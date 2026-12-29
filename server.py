@@ -1685,6 +1685,49 @@ def _groq_rate_limit_message(error: Exception) -> str:
     return "Groq temporarily rate-limited this API key." + retry_note + (" Details: " + detail[:220] if detail else "")
 
 
+def generate_gemini_coding_response(prompt: str, max_tokens: int = 6000, json_mode: bool = True) -> str:
+    """Generate repository build specifications with configured Gemini key failover."""
+    if not get_gemini_api_keys():
+        raise RuntimeError("No Gemini API keys are configured for coding builds.")
+
+    requested_tokens = max(1024, min(int(max_tokens or 6000), 8192))
+    compact_prompt = prompt[:int(os.getenv("GEMINI_BUILD_PROMPT_CHAR_LIMIT", "90000"))]
+
+    def generate(client):
+        last_error = None
+        for model_name in [DEFAULT_MODEL, *GEMINI_FALLBACK_MODELS]:
+            try:
+                config = types.GenerateContentConfig(
+                    system_instruction=SYSTEM_INSTRUCTION,
+                    temperature=0.2,
+                    max_output_tokens=requested_tokens,
+                    response_mime_type="application/json" if json_mode else "text/plain",
+                )
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=compact_prompt,
+                    config=config,
+                )
+                answer = getattr(response, "text", None)
+                if not isinstance(answer, str) or not answer.strip():
+                    raise RuntimeError("Gemini returned an empty coding response.")
+                candidates = getattr(response, "candidates", None) or []
+                if candidates:
+                    finish_reason = getattr(candidates[0], "finish_reason", None)
+                    if str(finish_reason).upper().endswith("MAX_TOKENS"):
+                        raise RuntimeError("Gemini stopped the coding response at its output-token limit.")
+                logger.info("Repository coding build generated with Gemini model %s.", model_name)
+                return answer
+            except Exception as error:
+                last_error = error
+                if not is_gemini_key_or_capacity_error(error):
+                    raise
+                logger.warning("Gemini coding model %s unavailable; trying the next configured model.", model_name)
+        raise last_error or RuntimeError("No configured Gemini coding model could complete the request.")
+
+    return run_with_gemini_failover(generate)
+
+
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode: bool = False) -> str:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
@@ -2930,14 +2973,25 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 knowledge_context = ""
                 structured_brain_context = ""
                 knowledge_reference_count = 0
+                # Search using both the requested feature and the real repository
+                # snapshot. This helps retrieval find the project's actual framework,
+                # language, dependencies, existing APIs, and related implementation patterns.
+                knowledge_query = "\n".join([
+                    "USER TASK:",
+                    build_prompt_text[:12000],
+                    "SELECTED REPOSITORY:",
+                    selected_repo,
+                    "EXISTING PROJECT SOURCE AND DEPENDENCIES:",
+                    source_context[:12000],
+                ])[:24000]
                 try:
                     from coding_knowledge import retrieve_knowledge_context
                     from brain_ingestion import retrieve_structured_brain_context
                     knowledge_context = await asyncio.to_thread(
-                        retrieve_knowledge_context, build_prompt_text, limit=8, max_chars=12000
+                        retrieve_knowledge_context, knowledge_query, limit=8, max_chars=12000
                     )
                     structured_brain_context = await asyncio.to_thread(
-                        retrieve_structured_brain_context, build_prompt_text, limit=8, max_chars=8000
+                        retrieve_structured_brain_context, knowledge_query, limit=8, max_chars=8000
                     )
                     knowledge_reference_count = (
                         len(re.findall(r"(?m)^\[[^\]]+\]\s+", knowledge_context or ""))
@@ -2951,7 +3005,15 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     ) from knowledge_error
 
                 build_prompt += (
-                    "\n\nPOSTGRESQL CODING KNOWLEDGE REFERENCES:\n"
+                    "\n\nKNOWLEDGE-FIRST IMPLEMENTATION REQUIREMENTS:\n"
+                    "1. Convert the user's request into a concrete feature checklist before choosing an implementation. "
+                    "2. Use the retrieved PostgreSQL references and structured brain records to guide API selection, architecture, and implementation details wherever they match the task and repository. "
+                    "3. Cross-check every suggested API or dependency against the actual repository source and dependency files; do not copy examples blindly. "
+                    "4. If a required topic has no matching database reference, explicitly treat it as an uncovered knowledge gap rather than pretending a reference exists. "
+                    "5. Implement every requested feature, then add or update tests that map directly to the checklist. "
+                    "6. Do not claim the database wrote code or that tests ran; the database supplies knowledge, while the configured model generates the implementation. "
+                    "7. In the build summary and tests_summary, state which retrieved knowledge areas materially informed the implementation and which requested features were verified. "
+                    "\\n\nPOSTGRESQL CODING KNOWLEDGE REFERENCES:\\n"
                     + (knowledge_context or "No matching approved-document excerpts were found.")
                     + "\n\nSTRUCTURED POSTGRESQL BRAIN REFERENCES:\n"
                     + (structured_brain_context or "No matching structured concepts, examples, or error solutions were found.")
@@ -2961,7 +3023,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
 
                 try:
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, build_prompt, 8000, True
+                        generate_gemini_coding_response, build_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                 except (ValueError, RuntimeError) as generation_error:
@@ -2985,7 +3047,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         structured_brain_context=structured_brain_context,
                     )
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, retry_prompt, 8000, True
+                        generate_gemini_coding_response, retry_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                 validation = validate_generated_files(build_spec["files"])
@@ -3001,7 +3063,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         + "\n\nORIGINAL TASK:\n" + build_prompt_text[:12000]
                     )
                     raw_spec = await asyncio.to_thread(
-                        generate_groq_coding_response, repair_prompt, 8000, True
+                        generate_gemini_coding_response, repair_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                     validation = validate_generated_files(build_spec["files"])
