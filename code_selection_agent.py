@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api/code-agent", tags=["api-free-code-agent"])
 
 _STOP_WORDS = {
     "add", "and", "app", "application", "build", "create", "for", "from",
-    "implement", "into", "make", "me", "please", "the", "this", "to", "using",
+    "implement", "into", "make", "me", "please", "endpoint", "the", "this", "to", "using",
     "use", "with", "write", "code", "feature", "function", "work",
 }
 
