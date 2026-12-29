@@ -27,6 +27,7 @@ def test_isolated_checks_typecheck_typescript_and_require_a_real_test_runner():
     assert 'ts_files = [p for p in files if p.suffix.lower() in {".ts", ".tsx"}' in workflow
     assert 'TypeScript project type-check' in workflow
     assert 'TypeScript source type-check' in workflow
-    assert 'TypeScript test files detected but package.json is missing' in workflow
-    assert 'TypeScript test files detected but package.json has no test script' in workflow
+    assert '"--moduleResolution", "bundler"' in workflow
+    assert 'TypeScript test files detected but no package.json/test runner is configured; tests skipped (not reported as passed).' in workflow
+    assert 'TypeScript test files detected but package.json has no test script; tests skipped (not reported as passed).' in workflow
     assert 'TypeScript project test suite' in workflow
