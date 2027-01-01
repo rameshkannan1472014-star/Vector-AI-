@@ -1122,19 +1122,13 @@ def run_isolated_project_checks(
 
 
 def publish_build_as_pull_request(
-    repository: str,
-    base_branch: str,
-    spec: dict[str, Any],
-    token: str,
-    task_context: str = "",
+    repository: str, base_branch: str, spec: dict[str, Any], token: str, task_context: str = ""
 ) -> dict[str, Any]:
-    # Revalidate against the original user request at the final publication boundary.
-    # This prevents callers that forgot task_context during parsing from publishing
-    # a valid-but-wrong-language implementation.
+    """Stage, verify, and only then open a PR. Verification is fail-closed."""
+    if not str(task_context or "").strip():
+        raise ValueError("Publication blocked: original user task missing at final acceptance gate. No PR created.")
     validate_task_implementation_coverage(
-        spec.get("title") or "",
-        spec.get("summary") or "",
-        spec.get("files") or [],
+        spec.get("title") or "", spec.get("summary") or "", spec.get("files") or [],
         task_context=task_context,
     )
     validation = validate_generated_files(spec.get("files") or [])
@@ -1145,42 +1139,31 @@ def publish_build_as_pull_request(
     if not token:
         raise ValueError("Sign in with GitHub before asking Vector to edit a repository.")
     repo_info = _github_call(token, "GET", "/repos/" + repository)
-    default_branch = repo_info.get("default_branch") or "main"
-    base = (base_branch or default_branch).strip()
+    base = (base_branch or repo_info.get("default_branch") or "main").strip()
     if not re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", base) or ".." in base:
         raise ValueError("The base branch name is invalid.")
     ref = _github_call(token, "GET", "/repos/" + repository + "/git/ref/heads/" + urllib.parse.quote(base, safe="/"))
     base_sha = (ref.get("object") or {}).get("sha")
     if not base_sha:
         raise RuntimeError("GitHub did not return the base branch commit.")
-    branch = "vector-agent/build-" + str(int(time.time())) + "-" + uuid.uuid4().hex[:6]
-    _github_call(token, "POST", "/repos/" + repository + "/git/refs", {
-        "ref": "refs/heads/" + branch, "sha": base_sha
-    })
-    branch_blob_shas: dict[str, str] | None = None
+    branch = "vector-agent/candidate-" + str(int(time.time())) + "-" + uuid.uuid4().hex[:6]
+    _github_call(token, "POST", "/repos/" + repository + "/git/refs", {"ref": "refs/heads/" + branch, "sha": base_sha})
+    blob_shas: dict[str, str] | None = None
     for item in spec["files"]:
         path = urllib.parse.quote(item["path"], safe="/")
         endpoint = "/repos/" + repository + "/contents/" + path
         existing_sha = None
         try:
-            existing = _github_call(token, "GET", endpoint + "?ref=" + urllib.parse.quote(branch, safe=""))
-            existing_sha = existing.get("sha")
+            existing_sha = (_github_call(token, "GET", endpoint + "?ref=" + urllib.parse.quote(branch, safe="")) or {}).get("sha")
         except RuntimeError as exc:
-            error_text = str(exc).lower()
-            if "http 404" in error_text:
-                pass
-            elif "http 403" in error_text and "rate limit" in error_text:
-                # GitHub's unauthenticated/shared-IP REST quota can be exhausted
-                # even when the session can still create branches and write files.
-                # Index the branch once through authenticated Git instead of
-                # issuing one Contents API GET per generated file.
-                if branch_blob_shas is None:
-                    branch_blob_shas = _read_repository_blob_shas_via_git(
-                        repository, branch, token
-                    )
-                existing_sha = branch_blob_shas.get(item["path"])
-            else:
-                raise
+            detail = str(exc).lower()
+            if "http 404" not in detail:
+                if "http 403" in detail and "rate limit" in detail:
+                    if blob_shas is None:
+                        blob_shas = _read_repository_blob_shas_via_git(repository, branch, token)
+                    existing_sha = blob_shas.get(item["path"])
+                else:
+                    raise
         payload = {
             "message": ("Vector AI: update " if existing_sha else "Vector AI: add ") + item["path"],
             "content": base64.b64encode(item["content"].encode("utf-8")).decode("ascii"),
@@ -1189,28 +1172,30 @@ def publish_build_as_pull_request(
         if existing_sha:
             payload["sha"] = existing_sha
         _github_call(token, "PUT", endpoint, payload)
+
+    # No PR until the isolated runner has actually completed successfully.
+    isolated = run_isolated_project_checks(repository, branch, token, timeout_seconds=60)
+    if isolated.get("status") != "passed":
+        raise ValueError(
+            "Publication blocked: candidate verification status is "
+            + str(isolated.get("status", "unknown")) + ". "
+            + str(isolated.get("message", "No successful verification result returned."))
+            + " No pull request was created; the candidate branch is retained for diagnosis."
+        )
     body = (
         "## Vector AI build proposal\n\n" + (spec.get("summary") or "Generated implementation changes.")
-        + "\n\n### Files changed\n"
-        + "\n".join("- " + item["path"] for item in spec["files"])
-        + "\n\n### Pre-upload validation\n"
-        + validation["summary"]
-        + "\n\n"
-        + "\n".join("- " + item["file"] + ": " + item["check"] + " " + item["status"] for item in validation["checks"])
-        + "\n\n### Test status\n"
-        + "Vector ran static syntax/configuration checks only. It did not execute repository code or claim the project's runtime test suite passed. Review any GitHub Actions checks available for this pull request."
-        + "\n\nSafety: changes are isolated on a branch. Review the diff and CI results before merging."
+        + "\n\n### Files changed\n" + "\n".join("- " + item["path"] for item in spec["files"])
+        + "\n\n### Pre-upload validation\n" + validation["summary"]
+        + "\n\n### Candidate verification\nIsolated project checks passed before PR creation. "
+        + str(isolated.get("workflow_url") or "")
     )
     pr = _github_call(token, "POST", "/repos/" + repository + "/pulls", {
         "title": spec["title"], "head": branch, "base": base, "body": body
     })
     return {
-        "status": "pull_request_created",
-        "branch": branch,
-        "pull_request_url": pr.get("html_url", ""),
-        "pull_request_number": pr.get("number"),
-        "files_changed": len(spec["files"]),
-        "tests_executed": False,
-        "preflight_validation": validation,
-        "message": "Pre-upload syntax/configuration checks passed. Runtime tests were not executed by the production server; review available GitHub Actions checks before merging.",
+        "status": "pull_request_created", "branch": branch,
+        "pull_request_url": pr.get("html_url", ""), "pull_request_number": pr.get("number"),
+        "files_changed": len(spec["files"]), "tests_executed": True,
+        "preflight_validation": validation, "candidate_verification": isolated,
+        "message": "Candidate verification passed before the pull request was created. Review the diff before merging.",
     }
