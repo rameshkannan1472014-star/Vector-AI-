@@ -2977,6 +2977,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
             read_repository_context,
             parse_build_spec,
             build_spec_repair_prompt,
+            task_manager_implementation_contract,
             publish_build_as_pull_request,
             validate_generated_files,
             wait_for_github_checks,
@@ -3033,6 +3034,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     + "\nEXISTING SOURCE SNAPSHOT:\n" + (source_context or "No readable source files were returned.")
                     + "\n\nUSER TASK:\n" + build_prompt_text[:24000]
                 )
+                build_prompt += task_manager_implementation_contract(build_prompt_text)
                 # Repository coding builds consult both PostgreSQL knowledge stores first.
                 # Groq generates code; PostgreSQL supplies retrieved expertise and references.
                 knowledge_context = ""
