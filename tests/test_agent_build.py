@@ -377,7 +377,7 @@ class AgentBuildSpecTests(unittest.TestCase):
                 {"path": "src/tasks.test.ts", "content": "import { describe, it } from 'node:test';"},
             ],
         })
-        task = "Build a complete TypeScript Task Manager web application."
+        task = "Build a TypeScript application module."
         result = parse_build_spec(raw, task_context=task)
         self.assertEqual(result["files"][0]["path"], "src/tasks.ts")
 
