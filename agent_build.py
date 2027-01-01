@@ -866,7 +866,22 @@ def run_isolated_project_checks(
         return {"status": "unavailable", "message": message}
 
 
-def publish_build_as_pull_request(repository: str, base_branch: str, spec: dict[str, Any], token: str) -> dict[str, Any]:
+def publish_build_as_pull_request(
+    repository: str,
+    base_branch: str,
+    spec: dict[str, Any],
+    token: str,
+    task_context: str = "",
+) -> dict[str, Any]:
+    # Revalidate against the original user request at the final publication boundary.
+    # This prevents callers that forgot task_context during parsing from publishing
+    # a valid-but-wrong-language implementation.
+    validate_task_implementation_coverage(
+        spec.get("title") or "",
+        spec.get("summary") or "",
+        spec.get("files") or [],
+        task_context=task_context,
+    )
     validation = validate_generated_files(spec.get("files") or [])
     if not validation["passed"]:
         raise ValueError("Pre-upload validation failed: " + " | ".join(validation["errors"][:8]))
