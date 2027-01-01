@@ -6263,6 +6263,7 @@ Implementation requirements:
             build_spec_repair_prompt,
             task_manager_implementation_contract,
             validate_task_manager_file_plan,
+            default_task_manager_file_plan,
             publish_build_as_pull_request,
         )
 
@@ -6315,7 +6316,19 @@ PROJECT CONTEXT:
                     include_github_tool=False,
                 )
                 plan = parse_build_file_plan(plan_raw, max_files=10)
-                validate_task_manager_file_plan(plan, request.task)
+                try:
+                    validate_task_manager_file_plan(plan, request.task)
+                except ValueError as final_plan_error:
+                    # A second malformed AI plan must not end the build. Use a
+                    # deterministic, explicit browser-app plan and let normal
+                    # per-file generation plus implementation gates validate
+                    # the actual generated code before any GitHub branch/PR.
+                    logger.warning(
+                        "Task Manager planner still omitted required artifacts after repair; using canonical plan: %s",
+                        str(final_plan_error)[:400],
+                    )
+                    plan = default_task_manager_file_plan()
+                    validate_task_manager_file_plan(plan, request.task)
 
         # Phase 2: generate each complete file in its own bounded model call.
         # A completion sentinel makes truncation detectable before any GitHub write.
