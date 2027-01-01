@@ -779,7 +779,52 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
             if str(item.get("path") or "").replace("\\", "/").lower() in production_paths
             and not is_test_path(str(item.get("path") or "").replace("\\", "/").lower())
         ]
-        source_text = "\n".join(str(item.get("content") or "") for item in production_files)
+        # A Task Manager is a browser application, not merely a class or chatbot.
+        # Require actual TypeScript, HTML, and responsive CSS artifacts before
+        # checking feature keywords; unrelated files/comments cannot satisfy the gate.
+        typescript_files = [
+            item for item in production_files
+            if str(item.get("path") or "").replace("\\", "/").lower().endswith((".ts", ".tsx"))
+        ]
+        html_files = [
+            item for item in production_files
+            if str(item.get("path") or "").replace("\\", "/").lower().endswith((".html", ".htm"))
+        ]
+        css_files = [
+            item for item in production_files
+            if str(item.get("path") or "").replace("\\", "/").lower().endswith(".css")
+        ]
+        if not typescript_files or not html_files or not css_files:
+            raise ValueError(
+                "Implementation coverage failed: a Task Manager web application requires "
+                "a production TypeScript module, a real HTML entry page, and a separate "
+                "responsive CSS stylesheet. A Python chatbot or generic data layer is not "
+                "the requested application. No branch or pull request was created."
+            )
+        typescript_text = "\n".join(str(item.get("content") or "") for item in typescript_files)
+        html_text = "\n".join(str(item.get("content") or "") for item in html_files)
+        css_text = "\n".join(str(item.get("content") or "") for item in css_files)
+        if not re.search(r"\b(addEventListener|onSubmit|onClick|onChange)\b", typescript_text):
+            raise ValueError(
+                "Implementation coverage failed: the TypeScript Task Manager does not "
+                "wire browser controls to application event handlers. No branch or pull request was created."
+            )
+        if not re.search(r"<(form|button|input|main)\b", html_text, re.I) or not re.search(r"<script\b", html_text, re.I):
+            raise ValueError(
+                "Implementation coverage failed: the Task Manager HTML entry must contain "
+                "real interface controls and load its application script. No branch or pull request was created."
+            )
+        if not re.search(r"<link\b[^>]*stylesheet|rel=[\"']stylesheet", html_text, re.I):
+            raise ValueError(
+                "Implementation coverage failed: the Task Manager HTML entry does not link its stylesheet. "
+                "No branch or pull request was created."
+            )
+        if not re.search(r"@media\b", css_text, re.I):
+            raise ValueError(
+                "Implementation coverage failed: the Task Manager stylesheet has no responsive media query. "
+                "No branch or pull request was created."
+            )
+        source_text = "\n".join((typescript_text, html_text, css_text))
         requested_checks = [
             ("task CRUD", r"\b(create|add|edit|update|delete|remove)\b|\bCRUD\b", (
                 r"\b(create|add)\w*\b", r"\b(edit|update)\w*\b", r"\b(delete|remove)\w*\b")),
