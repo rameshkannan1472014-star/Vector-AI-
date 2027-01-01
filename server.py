@@ -6310,8 +6310,15 @@ Requirements:
                     include_github_tool=False,
                 )
                 file_content = extract_completed_file_content(raw_file)
-            except ValueError:
-                # Retry a truncated file once with a smaller, more focused response.
+            except Exception as generation_error:
+                # Retry only truncation/incomplete-output failures; provider outages and quota errors
+                # should be reported instead of being repeated blindly.
+                detail = str(generation_error).lower()
+                retryable = isinstance(generation_error, ValueError) or any(
+                    marker in detail for marker in ("output-token limit", "max_tokens", "truncated", "completion marker")
+                )
+                if not retryable:
+                    raise
                 retry_prompt = (
                     file_prompt
                     + "\\n\\nRETRY: The previous response was truncated. Return a smaller, complete implementation "
