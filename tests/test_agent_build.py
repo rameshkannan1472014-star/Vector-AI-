@@ -336,5 +336,29 @@ class AgentBuildSpecTests(unittest.TestCase):
             parse_build_spec(json.dumps({"files":[{"path":"big.txt","content":"x"*100001}]}))
 
 
+    @patch("agent_build._github_call")
+    def test_publish_gate_rejects_wrong_language_before_creating_branch(self, github_call):
+        raw = json.dumps({
+            "title": "Build TypeScript Task Manager",
+            "summary": "A Python implementation of a task manager.",
+            "files": [
+                {"path": "friendly_bot.py", "content": "def reply(message):\\n    return 'hello'\\n"},
+                {"path": "test_friendly_bot.py", "content": "def test_reply():\\n    assert True\\n"},
+            ],
+        })
+        # Simulate a caller that parsed the response without passing the task.
+        spec = parse_build_spec(raw)
+        with self.assertRaisesRegex(ValueError, "original task explicitly requested typescript"):
+            from agent_build import publish_build_as_pull_request
+            publish_build_as_pull_request(
+                "octocat/demo",
+                "main",
+                spec,
+                "test-token",
+                task_context="Build a complete TypeScript Task Manager web application.",
+            )
+        github_call.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
