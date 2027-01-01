@@ -442,7 +442,7 @@ def build_spec_repair_prompt(
         + "\n\nPOSTGRESQL CODING KNOWLEDGE:\n" + str(knowledge_context or "No matching approved references.")[:8000]
         + "\n\nSTRUCTURED POSTGRESQL BRAIN:\n" + str(structured_brain_context or "No matching structured references.")[:5000]
         + (
-            "\\n\\nTASK MANAGER-SPECIFIC REPAIR CONTRACT (apply when the original task requests a Task Manager):\n"
+            "\n\nTASK MANAGER-SPECIFIC REPAIR CONTRACT (apply when the original task requests a Task Manager):\n"
             "A generic CRUD repository or data-layer class is rejected. Produce a complete usable browser app: "
             "typed TypeScript task model and real create/edit/delete/toggle-complete operations; All/Active/Completed "
             "filtering; case-insensitive title/description search; localStorage persistence with safe load/save; "
@@ -452,7 +452,7 @@ def build_spec_repair_prompt(
             "the compiled TypeScript output and preserve existing build conventions. If no build setup exists, include "
             "the smallest appropriate package/build configuration without modifying protected workflow files. "
             "Do not claim a feature exists unless its implementation is present in returned source."
-            if re.search(r"\btask\\s*[- ]?manager\b|\bmanage\\s+tasks\b", str(task_context or ""), re.I)
+            if re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I)
             else ""
         )
         + "\n\nReturn the actual minimal source/config/test changes that satisfy the original task and the failure reason."
