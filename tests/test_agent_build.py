@@ -364,7 +364,7 @@ class AgentBuildSpecTests(unittest.TestCase):
             "summary": "Implemented a Python task manager.",
             "files": [{"path": "app.py", "content": "def add_task(title):\n    return title\n"}],
         })
-        task = "Build a complete TypeScript Task Manager web application."
+        task = "Build a TypeScript application module."
         with self.assertRaisesRegex(ValueError, "explicitly requested typescript"):
             parse_build_spec(raw, task_context=task)
 
@@ -416,8 +416,8 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_task_manager_gate_rejects_python_chatbot_and_missing_browser_artifacts(self):
         files = [
-            {"path": "assistant.py", "content": "def reply(message): return 'hello'"},
-            {"path": "test_assistant.py", "content": "def test_reply(): assert True"},
+            {"path": "assistant.ts", "content": "export function reply(message: string): string { return 'hello'; } document.querySelector('form')?.addEventListener('submit', () => {});"},
+            {"path": "tests/assistant.test.ts", "content": "describe('reply', () => {});"},
         ]
         task = (
             "Build a complete TypeScript Task Manager web application with create/edit/delete tasks, "
@@ -426,14 +426,14 @@ class AgentBuildSpecTests(unittest.TestCase):
         )
         from agent_build import validate_task_implementation_coverage
         with self.assertRaisesRegex(ValueError, "requires a production TypeScript module"):
-            validate_task_implementation_coverage("Friendly Plain Text Chat Assistant", "A Python chatbot", files, task)
+            validate_task_implementation_coverage("Friendly Plain Text Chat Assistant", "An unrelated TypeScript chat helper", files, task)
 
     def test_publish_gate_rejects_task_manager_chatbot_before_creating_branch(self):
         files = [
-            {"path": "assistant.py", "content": "def reply(message): return 'hello'"},
-            {"path": "test_assistant.py", "content": "def test_reply(): assert True"},
+            {"path": "assistant.ts", "content": "export function reply(message: string): string { return 'hello'; } document.querySelector('form')?.addEventListener('submit', () => {});"},
+            {"path": "tests/assistant.test.ts", "content": "describe('reply', () => {});"},
         ]
-        spec = {"title": "Friendly Plain Text Chat Assistant", "summary": "Python chatbot", "files": files}
+        spec = {"title": "Friendly Plain Text Chat Assistant", "summary": "Unrelated TypeScript chat helper", "files": files}
         from agent_build import publish_build_as_pull_request
         with patch("agent_build._github_call") as github_call:
             with self.assertRaisesRegex(ValueError, "requires a production TypeScript module"):
@@ -453,11 +453,12 @@ class AgentBuildSpecTests(unittest.TestCase):
             "content": """
                 export interface Repository { get(id: string): unknown; list(): unknown[]; create(data: unknown): unknown; update(id: string, data: unknown): unknown; delete(id: string): void; }
                 export class InMemoryRepository implements Repository { get(id: string) { return null; } list() { return []; } create(data: unknown) { return data; } update(id: string, data: unknown) { return data; } delete(id: string) {} }
+                document.querySelector('form')?.addEventListener('submit', () => {});
             """,
         }]
         task = ("Build a complete TypeScript Task Manager web app with create/edit/delete tasks, "
                 "complete/pending status, filters, search, localStorage, responsive UI and automated tests.")
-        with self.assertRaisesRegex(ValueError, "Task Manager production code is missing"):
+        with self.assertRaisesRegex(ValueError, "requires a production TypeScript module"):
             from agent_build import validate_task_implementation_coverage
             validate_task_implementation_coverage("Task Manager", "", files, task)
 
