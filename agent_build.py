@@ -645,9 +645,8 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
                 )
 
 
-    # Feature-level acceptance gate for task-manager requests. A generic CRUD
-    # repository class is not a task manager: verify evidence for each requested
-    # user-facing capability in production source, not in tests or documentation.
+    # Feature-level acceptance gate: enforce only capabilities explicitly requested
+    # in the original task. A generic CRUD data layer cannot satisfy a detailed app brief.
     task_manager_task = bool(re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", task_description, re.I))
     if task_manager_task and not docs_task:
         production_files = [
@@ -656,21 +655,26 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
             and not is_test_path(str(item.get("path") or "").replace("\\", "/").lower())
         ]
         source_text = "\n".join(str(item.get("content") or "") for item in production_files)
-        checks = {
-            "task CRUD": (
-                r"\b(create|add)\w*\b", r"\b(edit|update)\w*\b",
-                r"\b(delete|remove)\w*\b",
-            ),
-            "completion state": (r"\b(complet(e|ed|ion)|done|pending)\b",),
-            "status filtering": (r"\b(filter|status)\b",),
-            "task search": (r"\b(search|query)\b",),
-            "persistent storage": (r"localStorage|indexedDB|\b(save|persist)\w*\b",),
-            "user interface": (r"<(main|form|button|input|section|div)\b|createElement|render\w*\s*\(",),
-            "responsive styling": (r"@media|\b(responsive|grid-template-columns|flex-wrap)\b",),
-        }
+        requested_checks = [
+            ("task CRUD", r"\b(create|add)\w*\s*(task|item)s?\b|\bCRUD\b", (
+                r"\b(create|add)\w*\b", r"\b(edit|update)\w*\b", r"\b(delete|remove)\w*\b")),
+            ("completion state", r"\b(complet(e|ed|ion)|done|pending)\b", (
+                r"\b(complet(e|ed|ion)|done|pending)\b",)),
+            ("status filtering", r"\b(filter|filtering|status filter)\b", (
+                r"\b(filter|status)\b",)),
+            ("task search", r"\b(search|searchable)\b", (
+                r"\b(search|query)\b",)),
+            ("persistent storage", r"\b(localStorage|indexedDB|persistent storage|persist data)\b", (
+                r"localStorage|indexedDB|\b(save|persist)\w*\b",)),
+            ("user interface", r"\b(user interface|UI|frontend|front-end|visual interface)\b", (
+                r"<(main|form|button|input|section|div)\b|createElement|render\w*\s*\(",)),
+            ("responsive styling", r"\b(responsive|mobile-friendly|mobile layout)\b", (
+                r"@media|\b(responsive|grid-template-columns|flex-wrap)\b",)),
+        ]
         missing = [
-            label for label, patterns in checks.items()
-            if not all(re.search(pattern, source_text, re.I) for pattern in patterns)
+            label for label, requested, evidence in requested_checks
+            if re.search(requested, task_description, re.I)
+            and not all(re.search(pattern, source_text, re.I) for pattern in evidence)
         ]
         if missing:
             raise ValueError(
