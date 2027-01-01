@@ -6260,6 +6260,8 @@ Implementation requirements:
             parse_build_file_plan,
             extract_completed_file_content,
             build_spec_repair_prompt,
+            task_manager_implementation_contract,
+            validate_task_manager_file_plan,
             publish_build_as_pull_request,
         )
 
@@ -6283,6 +6285,7 @@ USER TASK:
 PROJECT CONTEXT:
 {(request.project_context or "None")[:5000]}
 """
+        planner_prompt += task_manager_implementation_contract(request.task)
         plan_raw = await ask_ai(
             planner_prompt,
             max_tokens=1400,
@@ -6290,6 +6293,28 @@ PROJECT CONTEXT:
             include_github_tool=False,
         )
         plan = parse_build_file_plan(plan_raw, max_files=10)
+        # This phased endpoint is separate from the chat build path. Apply the
+        # same first-pass Task Manager contract here and reject docs-only plans.
+        planner_contract = task_manager_implementation_contract(request.task)
+        if planner_contract:
+            try:
+                validate_task_manager_file_plan(plan, request.task)
+            except ValueError as plan_error:
+                planner_repair_prompt = (
+                    planner_prompt
+                    + "\\n\\nREPAIR THE FILE PLAN: " + str(plan_error)
+                    + "\\nReturn a complete plan containing a production TypeScript module, "
+                    + "real HTML entry page, separate responsive CSS, and requested tests. "
+                    + "Do not include documentation-only files."
+                )
+                plan_raw = await ask_ai(
+                    planner_repair_prompt,
+                    max_tokens=1600,
+                    provider=request.provider,
+                    include_github_tool=False,
+                )
+                plan = parse_build_file_plan(plan_raw, max_files=10)
+                validate_task_manager_file_plan(plan, request.task)
 
         # Phase 2: generate each complete file in its own bounded model call.
         # A completion sentinel makes truncation detectable before any GitHub write.
@@ -6325,6 +6350,7 @@ Requirements:
 - For Task Manager tasks, the TypeScript app must wire the HTML controls, render tasks, implement every requested interaction, and persist changes. The HTML entry must load the separate stylesheet and app entry. The CSS file must contain complete styling plus mobile-first responsive rules and at least one @media breakpoint; never return an empty/minimal CSS file.
 - Do not claim tests were run.
 """
+            file_prompt += task_manager_implementation_contract(request.task)
             try:
                 raw_file = await ask_ai(
                     file_prompt,
