@@ -6255,6 +6255,13 @@ Break the user's task into a small, complete implementation plan of at most 10 f
 Return ONLY JSON with this shape:
 {{"title":"PR title","summary":"short implementation summary","files":[{{"path":"relative/path.ext","purpose":"what this complete file implements"}}]}}
 Include production source and relevant tests when requested. Do not plan README-only, placeholder, or unrelated files.
+For a Task Manager or task-management web app, the plan MUST include all of these distinct production artifacts:
+- A TypeScript application module implementing task creation, editing, deletion, completion/pending state, filtering, search, and localStorage persistence.
+- A real browser HTML entry page with semantic controls and a task list mount point; it must load the stylesheet and application entry.
+- A separate .css stylesheet with complete visual styling and responsive mobile/tablet/desktop layouts, including at least one working @media rule. Do not put CSS only inside TypeScript strings or HTML style attributes.
+- Automated tests for the task operations when requested.
+Prefer a small, runnable structure such as task-manager/index.html, task-manager/src/app.ts, task-manager/src/styles.css, and task-manager/tests/app.test.ts. Preserve existing repository conventions where practical, but never omit the browser UI or responsive stylesheet.
+The TypeScript module must wire real DOM event handlers to the controls, render the task list, and persist state; a generic repository/data-layer class alone is not an application.
 Use only safe relative paths. Never plan secrets, .env files, credentials, or GitHub workflow files.
 USER TASK:
 {request.task}
@@ -6300,6 +6307,7 @@ Requirements:
 - Produce real, working, complete contents for this file, not a snippet or placeholder.
 - Follow the repository's existing language and conventions described in project context.
 - Implement only this planned file; do not output other files.
+- For Task Manager tasks, the TypeScript app must wire the HTML controls, render tasks, implement every requested interaction, and persist changes. The HTML entry must load the separate stylesheet and app entry. The CSS file must contain complete styling plus mobile-first responsive rules and at least one @media breakpoint; never return an empty/minimal CSS file.
 - Do not claim tests were run.
 """
             try:
