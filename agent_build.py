@@ -596,18 +596,20 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
         "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
         "go.mod", "pom.xml", "composer.json",
     }
-    source_paths = [
+    production_source_paths = [
+        path for path in production_paths if path.endswith(implementation_extensions)
+    ]
+    source_paths = production_source_paths + [
         path for path in production_paths
-        if path.endswith(implementation_extensions)
-        or path.rsplit("/", 1)[-1] in configuration_names
+        if path.rsplit("/", 1)[-1] in configuration_names
     ]
 
     if implementation_task and not docs_task:
-        if not source_paths:
+        if not production_source_paths:
             raise ValueError(
-                "Implementation coverage failed: no production application source or project "
-                "configuration file was generated. Documentation and test files do not count "
-                "as implementation. No branch or pull request was created."
+                "Implementation coverage failed: no production application source file was generated. "
+                "Project configuration, documentation, and test files alone do not count as implementation. "
+                "No branch or pull request was created."
             )
 
         # Honour an explicitly requested language from the user's original task.
