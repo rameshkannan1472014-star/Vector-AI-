@@ -3161,6 +3161,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         repository_context.get("default_branch") or "",
                         build_spec,
                         github_token,
+                        build_prompt_text,
                     )
                     ci_result = await asyncio.to_thread(
                         wait_for_github_checks,
