@@ -164,7 +164,7 @@ class AgentBuildSpecTests(unittest.TestCase):
         prompt = build_spec_repair_prompt(
             "octocat/demo",
             "Implement a real theme toggle in the website.",
-            "EXISTING FILE: index.html\n<button id='theme-toggle'>Theme</button>",
+            "EXISTING FILE: index.html\\n<button id='theme-toggle'>Theme</button>",
             "Implementation coverage failed: generated files contain documentation only.",
             "Relevant CSS and JavaScript references.",
             "Structured theme implementation guidance.",
@@ -260,7 +260,7 @@ class AgentBuildSpecTests(unittest.TestCase):
         raw = json.dumps({
             "title": "Build ProjectFlow Task Manager",
             "summary": "Implement a complete Express and SQLite task manager with CRUD APIs.",
-            "files": [{"path": "README.md", "content": "# ProjectFlow\nTask manager documentation."}],
+            "files": [{"path": "README.md", "content": "# ProjectFlow\\nTask manager documentation."}],
         })
         with self.assertRaisesRegex(ValueError, "documentation only"):
             parse_build_spec(raw)
@@ -271,7 +271,7 @@ class AgentBuildSpecTests(unittest.TestCase):
             "summary": "The existing implementation already meets the specifications.",
             "files": [{
                 "path": "README_NO_CHANGES.md",
-                "content": "# No Changes Required\nNo source files were modified."
+                "content": "# No Changes Required\\nNo source files were modified."
             }],
         })
         task = (
@@ -288,7 +288,7 @@ class AgentBuildSpecTests(unittest.TestCase):
             "summary": "The existing implementation already meets the specified requirements.",
             "files": [{
                 "path": "NO_CHANGES_NEEDED.md",
-                "content": "# No Changes Needed\nNo source files were modified."
+                "content": "# No Changes Needed\\nNo source files were modified."
             }],
         })
         with self.assertRaisesRegex(ValueError, "no-change claim or placeholder content"):
@@ -300,7 +300,7 @@ class AgentBuildSpecTests(unittest.TestCase):
             "summary": "The existing project already satisfies the described requirements.",
             "files": [{
                 "path": "src/placeholder.ts",
-                "content": "// Placeholder file added to satisfy the response format.\n"
+                "content": "// Placeholder file added to satisfy the response format.\\n"
                            "// No functional changes are made in this file."
             }],
         })
@@ -337,7 +337,7 @@ class AgentBuildSpecTests(unittest.TestCase):
         raw = json.dumps({
             "title": "Update README documentation",
             "summary": "Improve the user guide and setup documentation.",
-            "files": [{"path": "README.md", "content": "# Setup\nUpdated instructions."}],
+            "files": [{"path": "README.md", "content": "# Setup\\nUpdated instructions."}],
         })
         result = parse_build_spec(raw)
         self.assertEqual(result["files"][0]["path"], "README.md")
@@ -396,8 +396,8 @@ class AgentBuildSpecTests(unittest.TestCase):
             "title": "Build TypeScript Task Manager",
             "summary": "A Python implementation of a task manager.",
             "files": [
-                {"path": "friendly_bot.py", "content": "def reply(message):\n    return 'hello'\n"},
-                {"path": "test_friendly_bot.py", "content": "def test_reply():\n    assert True\n"},
+                {"path": "friendly_bot.py", "content": "def reply(message):\\n    return 'hello'\\n"},
+                {"path": "test_friendly_bot.py", "content": "def test_reply():\\n    assert True\\n"},
             ],
         })
         # Simulate a caller that parsed the response without passing the task.
@@ -497,7 +497,7 @@ class AgentBuildSpecTests(unittest.TestCase):
         from agent_build import validate_task_implementation_coverage
         files = [{
             "path": "docs/NO_CHANGES.md",
-            "content": "# No Changes Required\nNo code changes are required; only this documentation file was added."
+            "content": "# No Changes Required. No code changes are required; only this documentation file was added."
         }]
         task = (
             "Build a complete TypeScript Task Manager web application with task CRUD, "
@@ -514,7 +514,7 @@ class AgentBuildSpecTests(unittest.TestCase):
 
     def test_documentation_only_is_allowed_when_original_user_task_is_documentation(self):
         from agent_build import validate_task_implementation_coverage
-        files = [{"path": "README.md", "content": "# Setup\nUpdated installation instructions."}]
+        files = [{"path": "README.md", "content": "Updated installation instructions."}]
         result = validate_task_implementation_coverage(
             "Update README documentation",
             "Clarify setup instructions.",
