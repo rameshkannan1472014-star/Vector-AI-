@@ -656,7 +656,7 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
         ]
         source_text = "\n".join(str(item.get("content") or "") for item in production_files)
         requested_checks = [
-            ("task CRUD", r"\b(create|add)\w*\s*(task|item)s?\b|\bCRUD\b", (
+            ("task CRUD", r"\b(create|add|edit|update|delete|remove)\b|\bCRUD\b", (
                 r"\b(create|add)\w*\b", r"\b(edit|update)\w*\b", r"\b(delete|remove)\w*\b")),
             ("completion state", r"\b(complet(e|ed|ion)|done|pending)\b", (
                 r"\b(complet(e|ed|ion)|done|pending)\b",)),
