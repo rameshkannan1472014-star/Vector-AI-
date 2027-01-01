@@ -6285,6 +6285,7 @@ USER TASK:
 PROJECT CONTEXT:
 {(request.project_context or "None")[:5000]}
 """
+        planner_prompt += task_manager_implementation_contract(request.task)
         plan_raw = await ask_ai(
             planner_prompt,
             max_tokens=1400,
@@ -6296,7 +6297,6 @@ PROJECT CONTEXT:
         # same first-pass Task Manager contract here and reject docs-only plans.
         planner_contract = task_manager_implementation_contract(request.task)
         if planner_contract:
-            planner_prompt += planner_contract
             try:
                 validate_task_manager_file_plan(plan, request.task)
             except ValueError as plan_error:
