@@ -1,0 +1,33 @@
+name: Vector Curated Reference List Ingestion
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "43 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vector-curated-reference-ingestion
+  cancel-in-progress: false
+
+jobs:
+  ingest-references:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out Vector
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Ingest the curated references list
+        env:
+          VECTOR_COLLECTOR_KEY: \${{ secrets.VECTOR_COLLECTOR_KEY }}
+          VECTOR_REFERENCE_LIST_URL: https://raw.githubusercontent.com/rameshkannan1472014-star/short/main/references.txt
+          VECTOR_INGEST_URL: https://vector-ai-izgf.onrender.com/api/knowledge/ingest
+        run: python collectors/reference_list_collector.py
