@@ -668,11 +668,11 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
         else (str(title or "") + "\n" + str(summary or "")).lower()
     )
     documentation_intent = bool(re.search(
-        r"\\b(documentation|readme|docs?[- ]only|spelling|typo|write[- ]up|user guide)\\b",
+        r"\b(documentation|readme|docs?[- ]only|spelling|typo|write[- ]up|user guide)\\b",
         intent_description,
     ))
     implementation_task = bool(re.search(
-        r"\\b(build|create|implement|develop|application|web app|website|backend|frontend|api|"
+        r"\b(build|create|implement|develop|application|web app|website|backend|frontend|api|"
         r"task manager|crud|dashboard|software|feature|service|endpoint|database|game|calculator)\\b",
         intent_description,
     ))
