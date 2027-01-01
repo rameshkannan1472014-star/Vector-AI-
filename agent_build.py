@@ -185,6 +185,15 @@ def extract_repository_from_prompt(prompt: str) -> str:
         candidate = _normalize_repository_name(matches[0])
     if not candidate or candidate.lower() in {"http/github", "www/github"}:
         return ""
+    # Ignore common source/import directory names accidentally interpreted as
+    # owner/repository pairs (for example, "interfaces/types" in a TS task).
+    reserved_path_prefixes = {
+        "app", "apps", "backend", "components", "config", "docs", "examples",
+        "frontend", "include", "interfaces", "lib", "packages", "public",
+        "scripts", "server", "src", "static", "tests", "types", "utils",
+    }
+    if candidate.split("/", 1)[0].lower() in reserved_path_prefixes:
+        return ""
     return candidate
 
 
