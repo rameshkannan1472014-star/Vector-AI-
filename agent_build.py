@@ -441,6 +441,12 @@ def build_spec_repair_prompt(
         + str(source_context or "No readable source files were returned.")[:18000]
         + "\n\nPOSTGRESQL CODING KNOWLEDGE:\n" + str(knowledge_context or "No matching approved references.")[:8000]
         + "\n\nSTRUCTURED POSTGRESQL BRAIN:\n" + str(structured_brain_context or "No matching structured references.")[:5000]
+        + (
+            "\n\nTASK MANAGER-SPECIFIC REPAIR CONTRACT (only when explicitly requested):\n"
+            "A generic CRUD repository is not a complete Task Manager. Implement a usable browser application with a typed TypeScript task model; create, edit, delete, and completion toggles; All/Active/Completed filters; case-insensitive task search; safe localStorage persistence; a real HTML interface with wired controls and rendered task list; separate responsive CSS with an @media breakpoint; and automated behavior tests when requested. Ensure the HTML loads the compiled TypeScript output. Return complete production files, not snippets. Do not claim a feature exists unless the returned source implements it."
+            if re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I)
+            else ""
+        )
         + "\n\nReturn the actual minimal source/config/test changes that satisfy the original task and the failure reason."
     )
 
