@@ -143,6 +143,16 @@ class AgentBuildSpecTests(unittest.TestCase):
     def test_first_pass_task_manager_contract_is_not_added_to_unrelated_tasks(self):
         self.assertEqual(task_manager_implementation_contract("Build a weather dashboard."), "")
 
+    def test_default_task_manager_file_plan_contains_required_browser_artifacts(self):
+        from agent_build import default_task_manager_file_plan, validate_task_manager_file_plan
+        plan = default_task_manager_file_plan()
+        validate_task_manager_file_plan(plan, "Build a complete TypeScript Task Manager web application.")
+        paths = {item["path"] for item in plan["files"]}
+        self.assertIn("task-manager/src/app.ts", paths)
+        self.assertIn("task-manager/index.html", paths)
+        self.assertIn("task-manager/src/styles.css", paths)
+        self.assertIn("task-manager/tests/app.test.ts", paths)
+
     def test_task_manager_file_plan_rejects_documentation_only_plan(self):
         from agent_build import validate_task_manager_file_plan
         with self.assertRaisesRegex(ValueError, "production TypeScript application module"):

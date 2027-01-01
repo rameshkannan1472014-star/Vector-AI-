@@ -417,6 +417,22 @@ def read_repository_context(token: str, repository: str, max_files: int = 8, max
     return {"default_branch": branch, "files": documents}
 
 
+
+def default_task_manager_file_plan() -> dict[str, Any]:
+    """Return a deterministic browser-app file plan when the AI planner omits required artifacts."""
+    return {
+        "title": "Build complete TypeScript Task Manager",
+        "summary": "Implement the Task Manager browser application with persistent task operations and responsive UI.",
+        "files": [
+            {"path": "task-manager/src/app.ts", "purpose": "Complete typed Task Manager application: create, edit, delete, completion, filters, search, safe localStorage persistence, DOM rendering and event wiring."},
+            {"path": "task-manager/index.html", "purpose": "Semantic browser entry page with task form, search, filters, task list mount point, stylesheet link and compiled JavaScript entry."},
+            {"path": "task-manager/src/styles.css", "purpose": "Complete accessible Task Manager styling with mobile-first layout and responsive tablet and desktop media queries."},
+            {"path": "task-manager/tests/app.test.ts", "purpose": "Automated tests for task CRUD, completion, filtering, search and persistence."},
+            {"path": "task-manager/package.json", "purpose": "Runnable TypeScript build and test scripts with appropriate development dependencies."},
+            {"path": "task-manager/tsconfig.json", "purpose": "TypeScript compiler configuration that emits browser-compatible JavaScript into the dist directory."}
+        ]
+    }
+
 def validate_task_manager_file_plan(plan: dict[str, Any], task_context: str) -> dict[str, Any]:
     """Require real production artifacts in phased plans for explicit Task Manager tasks."""
     if not re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I):
