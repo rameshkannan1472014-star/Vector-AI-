@@ -76,6 +76,14 @@ class AgentBuildSpecTests(unittest.TestCase):
             "",
         )
 
+    def test_does_not_treat_typescript_interface_path_as_repository(self):
+        self.assertEqual(
+            extract_repository_from_prompt(
+                "Build a TypeScript app with proper interfaces/types, tests, and responsive CSS."
+            ),
+            "",
+        )
+
     def test_returns_empty_when_no_repository_is_named(self):
         self.assertEqual(extract_repository_from_prompt("Build a calculator and open a PR"), "")
 
