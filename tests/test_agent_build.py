@@ -473,6 +473,7 @@ class AgentBuildSpecTests(unittest.TestCase):
                 function searchTasks(query: string) { return tasks.filter(t => t.title.toLowerCase().includes(query.toLowerCase())); }
                 function completeTask(id: string) { const task = tasks.find(t => t.id === id); if (task) task.completed = true; }
                 document.querySelector('main')?.insertAdjacentHTML('beforeend', '<form><input><button>Add</button></form>');
+                document.querySelector('form')?.addEventListener('submit', (event) => event.preventDefault());
             """},
             {"path": "index.html", "content": "<!doctype html><html><head><link rel='stylesheet' href='src/style.css'></head><body><main><form><input><button>Add</button></form><script type='module' src='dist/app.js'></script></main></body></html>"},
             {"path": "src/style.css", "content": "@media (max-width: 600px) { main { display: grid; grid-template-columns: 1fr; } }"},
