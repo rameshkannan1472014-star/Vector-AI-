@@ -143,6 +143,23 @@ class AgentBuildSpecTests(unittest.TestCase):
     def test_first_pass_task_manager_contract_is_not_added_to_unrelated_tasks(self):
         self.assertEqual(task_manager_implementation_contract("Build a weather dashboard."), "")
 
+    def test_task_manager_file_plan_rejects_documentation_only_plan(self):
+        from agent_build import validate_task_manager_file_plan
+        with self.assertRaisesRegex(ValueError, "production TypeScript application module"):
+            validate_task_manager_file_plan(
+                {"files": [{"path": "README.md", "purpose": "Document the app"}]},
+                "Build a TypeScript Task Manager application.",
+            )
+
+    def test_task_manager_file_plan_requires_html_and_responsive_css(self):
+        from agent_build import validate_task_manager_file_plan
+        plan = {"files": [
+            {"path": "src/app.ts", "purpose": "Task Manager app"},
+            {"path": "README.md", "purpose": "Documentation"},
+        ]}
+        with self.assertRaisesRegex(ValueError, "HTML browser entry page"):
+            validate_task_manager_file_plan(plan, "Build a TypeScript Task Manager.")
+
     def test_repair_prompt_explains_documentation_only_coverage_failure(self):
         prompt = build_spec_repair_prompt(
             "octocat/demo",
