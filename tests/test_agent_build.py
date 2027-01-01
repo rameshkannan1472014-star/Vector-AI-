@@ -455,10 +455,16 @@ class AgentBuildSpecTests(unittest.TestCase):
                 export class InMemoryRepository implements Repository { get(id: string) { return null; } list() { return []; } create(data: unknown) { return data; } update(id: string, data: unknown) { return data; } delete(id: string) {} }
                 document.querySelector('form')?.addEventListener('submit', () => {});
             """,
+        }, {
+            "path": "index.html",
+            "content": "<html><head><link rel='stylesheet' href='style.css'></head><body><main><form><input><button>Add</button></form><script src='app.js'></script></main></body></html>",
+        }, {
+            "path": "style.css",
+            "content": "@media (max-width: 600px) { main { display: grid; } }",
         }]
         task = ("Build a complete TypeScript Task Manager web app with create/edit/delete tasks, "
                 "complete/pending status, filters, search, localStorage, responsive UI and automated tests.")
-        with self.assertRaisesRegex(ValueError, "requires a production TypeScript module"):
+        with self.assertRaisesRegex(ValueError, "Task Manager production code is missing"):
             from agent_build import validate_task_implementation_coverage
             validate_task_implementation_coverage("Task Manager", "", files, task)
 
