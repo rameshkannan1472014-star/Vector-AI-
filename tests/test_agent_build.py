@@ -493,5 +493,36 @@ class AgentBuildSpecTests(unittest.TestCase):
         self.assertTrue(result["passed"])
 
 
+    def test_generated_documentation_claim_cannot_override_original_application_task(self):
+        from agent_build import validate_task_implementation_coverage
+        files = [{
+            "path": "docs/NO_CHANGES.md",
+            "content": "# No Changes Required\\nNo code changes are required; only this documentation file was added."
+        }]
+        task = (
+            "Build a complete TypeScript Task Manager web application with task CRUD, "
+            "completion, filters, search, persistence, responsive UI and tests. "
+            "A README may be included as an additional deliverable."
+        )
+        with self.assertRaisesRegex(ValueError, "no-change claim or placeholder content"):
+            validate_task_implementation_coverage(
+                "No code changes required",
+                "A minimal documentation file was added; no features need implementation.",
+                files,
+                task_context=task,
+            )
+
+    def test_documentation_only_is_allowed_when_original_user_task_is_documentation(self):
+        from agent_build import validate_task_implementation_coverage
+        files = [{"path": "README.md", "content": "# Setup\\nUpdated installation instructions."}]
+        result = validate_task_implementation_coverage(
+            "Update README documentation",
+            "Clarify setup instructions.",
+            files,
+            task_context="Update the README installation instructions and fix the setup guide.",
+        )
+        self.assertTrue(result["passed"])
+
+
 if __name__ == "__main__":
     unittest.main()
