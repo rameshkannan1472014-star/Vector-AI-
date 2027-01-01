@@ -6355,7 +6355,10 @@ Requirements:
             try:
                 raw_file = await ask_ai(
                     file_prompt,
-                    max_tokens=2800,
+                    # A complete application file can exceed the old 2,800-token
+                    # ceiling. Keep the first pass near the provider's supported
+                    # output budget so valid files are not cut off unnecessarily.
+                    max_tokens=7600,
                     provider=request.provider,
                     include_github_tool=False,
                 )
@@ -6371,12 +6374,16 @@ Requirements:
                     raise
                 retry_prompt = (
                     file_prompt
-                    + "\\n\\nRETRY: The previous response was truncated. Return a smaller, complete implementation "
-                    + "for this same file, preserve all essential requirements, and include the exact completion marker."
+                    + "\\n\\nRETRY: The previous response hit its output-token limit. "
+                    + "Return the complete contents of this same file with concise formatting, "
+                    + "avoid explanatory prose and unnecessary comments, preserve every required behavior, "
+                    + "and include the exact completion marker. Do not omit code to fit a tiny response."
                 )
                 raw_file = await ask_ai(
                     retry_prompt,
-                    max_tokens=1700,
+                    # Retry with a generous budget too; lowering the budget made
+                    # token-limit failures more likely for substantial source files.
+                    max_tokens=7600,
                     provider=request.provider,
                     include_github_tool=False,
                 )
