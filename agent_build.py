@@ -417,6 +417,34 @@ def read_repository_context(token: str, repository: str, max_files: int = 8, max
     return {"default_branch": branch, "files": documents}
 
 
+def validate_task_manager_file_plan(plan: dict[str, Any], task_context: str) -> dict[str, Any]:
+    """Require real production artifacts in phased plans for explicit Task Manager tasks."""
+    if not re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I):
+        return plan
+    files = plan.get("files") if isinstance(plan, dict) else None
+    paths = [str(item.get("path") or "").replace("\\", "/").lower() for item in (files or []) if isinstance(item, dict)]
+    has_typescript = any(
+        path.endswith((".ts", ".tsx"))
+        and not re.search(r"(^|/)(tests?|specs?)/|\.(test|spec)\.tsx?$", path)
+        for path in paths
+    )
+    has_html = any(path.endswith((".html", ".htm")) for path in paths)
+    has_css = any(path.endswith(".css") for path in paths)
+    missing = []
+    if not has_typescript:
+        missing.append("a production TypeScript application module")
+    if not has_html:
+        missing.append("a real HTML browser entry page")
+    if not has_css:
+        missing.append("a separate responsive CSS stylesheet")
+    if missing:
+        raise ValueError(
+            "Task Manager file plan is incomplete: missing " + ", ".join(missing)
+            + ". Plan actual application source files, not documentation-only output."
+        )
+    return plan
+
+
 def task_manager_implementation_contract(task_context: str) -> str:
     """Return a concrete first-pass implementation contract for explicit Task Manager tasks."""
     if not re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I):
