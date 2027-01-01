@@ -659,16 +659,25 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
     documentation_only = bool(paths) and all(
         path.endswith((".md", ".txt", ".rst", ".adoc")) for path in paths
     )
+    # Classify intent from the ORIGINAL user task, never from model-generated
+    # title/summary text. Otherwise the model can label a placeholder PR as
+    # "documentation" and bypass the application implementation gate.
+    intent_description = (
+        str(task_context).lower()
+        if str(task_context or "").strip()
+        else (str(title or "") + "\n" + str(summary or "")).lower()
+    )
     documentation_intent = bool(re.search(
         r"\b(documentation|readme|docs?[- ]only|spelling|typo|write[- ]up|user guide)\b",
-        description,
+        intent_description,
     ))
     implementation_task = bool(re.search(
         r"\b(build|create|implement|develop|application|web app|website|backend|frontend|api|"
         r"task manager|crud|dashboard|software|feature|service|endpoint|database|game|calculator)\b",
-        description,
+        intent_description,
     ))
     docs_task = documentation_intent and not implementation_task
+
 
     placeholder_names = {
         "no_changes_needed.md", "readme_no_changes.md", "no_code_changes.md",
