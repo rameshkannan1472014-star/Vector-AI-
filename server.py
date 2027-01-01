@@ -6130,7 +6130,7 @@ Return ONLY valid JSON with title, summary, tests_summary, and files: [{{"path":
 Rules: complete working contents, not snippets/placeholders; prefer selected file; include only necessary related files; preserve unrelated behaviour/design; use supplied context only; never change credentials, .env, secret files, or GitHub workflow files; safe relative paths only; max 12 files, each under 100 KB; do not claim tests were executed.
 """
         raw = await asyncio.to_thread(generate_groq_coding_response, prompt, 8000)
-        spec = parse_build_spec(raw)
+        spec = parse_build_spec(raw, task_context=request.task)
         from ide_workspace import inspect_project
         diagnostics = inspect_project(spec["files"]).get("diagnostics", [])
         return {"status":"generated","title":spec["title"],"summary":spec["summary"],"tests_summary":spec["tests_summary"],"files":spec["files"],"diagnostics":diagnostics,"knowledge_used":bool(knowledge_context or structured_brain_context),"knowledge_database":"postgresql","knowledge_retrieval_status":"queried","knowledge_reference_count":knowledge_reference_count,"tests_executed":False}
@@ -6243,13 +6243,15 @@ Implementation requirements:
     try:
         answer = await ask_ai(prompt, max_tokens=8000, provider=request.provider)
         from agent_build import parse_build_spec, publish_build_as_pull_request
-        spec = parse_build_spec(answer)
+        # Preserve the exact original request through both parse-time and publish-time gates.
+        spec = parse_build_spec(answer, task_context=request.task)
         result = await asyncio.to_thread(
             publish_build_as_pull_request,
             request.repository,
             request.base_branch or "",
             spec,
             token,
+            request.task,
         )
         record_request(started, True)
         return {
