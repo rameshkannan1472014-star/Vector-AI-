@@ -3,7 +3,7 @@ import json
 import unittest
 
 from unittest.mock import patch
-from agent_build import build_spec_repair_prompt, parse_build_spec, parse_build_file_plan, extract_completed_file_content, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
+from agent_build import task_manager_implementation_contract, build_spec_repair_prompt, parse_build_spec, parse_build_file_plan, extract_completed_file_content, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -130,6 +130,18 @@ class AgentBuildSpecTests(unittest.TestCase):
         result = validate_generated_files([{"path": "settings.json", "content": "{bad json}"}])
         self.assertFalse(result["passed"])
 
+
+    def test_first_pass_task_manager_contract_requires_real_browser_features(self):
+        contract = task_manager_implementation_contract(
+            "Build a complete TypeScript Task Manager with CRUD, completion, filters, search, localStorage and responsive UI."
+        )
+        for requirement in ("typed TypeScript Task model", "All/Active/Completed", "localStorage",
+                            "semantic HTML page", "responsive CSS", "@media", "DOM event wiring",
+                            "compiled JavaScript output", "not a generic CRUD/data repository"):
+            self.assertIn(requirement, contract)
+
+    def test_first_pass_task_manager_contract_is_not_added_to_unrelated_tasks(self):
+        self.assertEqual(task_manager_implementation_contract("Build a weather dashboard."), "")
 
     def test_repair_prompt_explains_documentation_only_coverage_failure(self):
         prompt = build_spec_repair_prompt(
