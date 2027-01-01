@@ -6245,6 +6245,7 @@ Implementation requirements:
             parse_build_spec,
             parse_build_file_plan,
             extract_completed_file_content,
+            build_spec_repair_prompt,
             publish_build_as_pull_request,
         )
 
@@ -6352,7 +6353,48 @@ Requirements:
             "tests_summary": "Files generated in separate bounded phases. Automated tests have not yet been executed.",
             "files": generated_files,
         }
-        spec = parse_build_spec(json.dumps(assembled, ensure_ascii=False), task_context=request.task)
+        assembled_raw = json.dumps(assembled, ensure_ascii=False)
+        repair_attempts = 0
+        while True:
+            try:
+                spec = parse_build_spec(assembled_raw, task_context=request.task)
+                break
+            except ValueError as coverage_error:
+                if repair_attempts >= 2:
+                    raise ValueError(
+                        str(coverage_error)
+                        + " Vector attempted two focused implementation repairs; no branch or pull request was created."
+                    ) from coverage_error
+                repair_attempts += 1
+                logger.warning(
+                    "Generated build failed implementation coverage; starting repair attempt %s: %s",
+                    repair_attempts, str(coverage_error)[:500],
+                )
+                repair_prompt = build_spec_repair_prompt(
+                    repository=request.repository,
+                    task_context=request.task,
+                    source_context=json.dumps({
+                        "repository_context": (request.project_context or "")[:7000],
+                        "planned_files": plan["files"],
+                        "generated_files_rejected_by_coverage_gate": generated_files,
+                    }, ensure_ascii=False)[:18000],
+                    failure_reason=(
+                        str(coverage_error)
+                        + "\\nThe previous generated output failed the deterministic acceptance gate. "
+                        + "For a TypeScript Task Manager, provide a real browser application: TypeScript DOM event handlers and task rendering, "
+                        + "HTML page that loads the TypeScript build output and stylesheet, separate responsive CSS with @media, "
+                        + "task create/edit/delete, completed/pending state, filters, search, localStorage, and requested tests. "
+                        + "Do not return a generic data repository or Python chatbot."
+                    ),
+                )
+                repair_raw = await ask_ai(
+                    repair_prompt,
+                    max_tokens=8000,
+                    provider=request.provider,
+                    include_github_tool=False,
+                )
+                assembled_raw = repair_raw
+
         result = await asyncio.to_thread(
             publish_build_as_pull_request,
             request.repository,
