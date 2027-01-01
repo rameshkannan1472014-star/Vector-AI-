@@ -419,10 +419,10 @@ def read_repository_context(token: str, repository: str, max_files: int = 8, max
 
 def task_manager_implementation_contract(task_context: str) -> str:
     """Return a concrete first-pass implementation contract for explicit Task Manager tasks."""
-    if not re.search(r"\\btask\\s*[- ]?manager\\b|\\bmanage\\s+tasks\\b", str(task_context or ""), re.I):
+    if not re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I):
         return ""
     return (
-        "\\n\\nMANDATORY TASK MANAGER IMPLEMENTATION CONTRACT (apply on the FIRST generation):\\n"
+        "\n\nMANDATORY TASK MANAGER IMPLEMENTATION CONTRACT (apply on the FIRST generation):\n"
         "This is a complete browser application, not a generic CRUD/data repository. "
         "Return production files that together implement: (1) typed TypeScript Task model and working create/edit/delete/toggle-completion actions; "
         "(2) All/Active/Completed status filters; (3) case-insensitive search over task text; "
