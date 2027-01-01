@@ -644,6 +644,62 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
                     "files do not satisfy the requested implementation. No branch or pull request was created."
                 )
 
+
+    # Feature-level acceptance gate for task-manager requests. A generic CRUD
+    # repository class is not a task manager: verify evidence for each requested
+    # user-facing capability in production source, not in tests or documentation.
+    task_manager_task = bool(re.search(r"\\btask\\s*[- ]?manager\\b|\\bmanage\\s+tasks\\b", task_description, re.I))
+    if task_manager_task and not docs_task:
+        production_files = [
+            item for item in files
+            if str(item.get("path") or "").replace("\\\\", "/").lower() in production_paths
+            and not is_test_path(str(item.get("path") or "").replace("\\\\", "/").lower())
+        ]
+        source_text = "\\n".join(str(item.get("content") or "") for item in production_files)
+        checks = {
+            "task CRUD": (
+                r"\\b(create|add)\\w*\\b", r"\\b(edit|update)\\w*\\b",
+                r"\\b(delete|remove)\\w*\\b",
+            ),
+            "completion state": (r"\\b(complet(e|ed|ion)|done|pending)\\b",),
+            "status filtering": (r"\\b(filter|status)\\b",),
+            "task search": (r"\\b(search|query)\\b",),
+            "persistent storage": (r"localStorage|indexedDB|\\b(save|persist)\\w*\\b",),
+            "user interface": (r"<(main|form|button|input|section|div)\\b|createElement|render\\w*\\s*\\(",),
+            "responsive styling": (r"@media|\\b(responsive|grid-template-columns|flex-wrap)\\b",),
+        }
+        missing = [
+            label for label, patterns in checks.items()
+            if not all(re.search(pattern, source_text, re.I) for pattern in patterns)
+        ]
+        if missing:
+            raise ValueError(
+                "Implementation coverage failed: Task Manager production code is missing "
+                + ", ".join(missing)
+                + ". Generic data-layer CRUD is not a complete application. "
+                "Implement the requested user-facing features before creating a branch or pull request."
+            )
+        if re.search(r"\\btypescript\\b", task_description, re.I):
+            typed_evidence = (
+                re.search(r"\\b(interface|type)\\s+[A-Z_]", source_text)
+                or re.search(r":\\s*(string|number|boolean|Task|Promise|void)\\b", source_text)
+            )
+            if not typed_evidence:
+                raise ValueError(
+                    "Implementation coverage failed: the TypeScript task has no meaningful "
+                    "TypeScript type declarations in production source."
+                )
+        if re.search(r"\\b(automated\\s+tests?|unit\\s+tests?|tests?)\\b", task_description, re.I):
+            test_files = [
+                item for item in files
+                if is_test_path(str(item.get("path") or "").replace("\\\\", "/").lower())
+            ]
+            if not test_files:
+                raise ValueError(
+                    "Implementation coverage failed: the task explicitly requested automated tests, "
+                    "but no test files were generated. No branch or pull request was created."
+                )
+
     return {
         "passed": True,
         "documentation_only": documentation_only,
