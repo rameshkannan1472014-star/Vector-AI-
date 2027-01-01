@@ -6241,10 +6241,103 @@ Implementation requirements:
 - Do not say tests were executed; GitHub Actions will run after the pull request is opened.
 """
     try:
-        answer = await ask_ai(prompt, max_tokens=8000, provider=request.provider)
-        from agent_build import parse_build_spec, publish_build_as_pull_request
-        # Preserve the exact original request through both parse-time and publish-time gates.
-        spec = parse_build_spec(answer, task_context=request.task)
+        from agent_build import (
+            parse_build_spec,
+            parse_build_file_plan,
+            extract_completed_file_content,
+            publish_build_as_pull_request,
+        )
+
+        # Phase 1: ask for a compact file plan, never the entire application.
+        planner_prompt = f"""
+You are Vector's repository coding planner.
+Break the user's task into a small, complete implementation plan of at most 10 files.
+Return ONLY JSON with this shape:
+{{"title":"PR title","summary":"short implementation summary","files":[{{"path":"relative/path.ext","purpose":"what this complete file implements"}}]}}
+Include production source and relevant tests when requested. Do not plan README-only, placeholder, or unrelated files.
+Use only safe relative paths. Never plan secrets, .env files, credentials, or GitHub workflow files.
+USER TASK:
+{request.task}
+PROJECT CONTEXT:
+{(request.project_context or "None")[:5000]}
+"""
+        plan_raw = await ask_ai(
+            planner_prompt,
+            max_tokens=1400,
+            provider=request.provider,
+            include_github_tool=False,
+        )
+        plan = parse_build_file_plan(plan_raw, max_files=10)
+
+        # Phase 2: generate each complete file in its own bounded model call.
+        # A completion sentinel makes truncation detectable before any GitHub write.
+        generated_files = []
+        for index, planned_file in enumerate(plan["files"], start=1):
+            file_prompt = f"""
+You are Vector, implementing one file of a larger repository task.
+Return the COMPLETE contents of exactly this one file, then on a new final line write:
+<<<VECTOR_FILE_COMPLETE>>>
+Do not wrap the output in explanations. A Markdown code fence is allowed.
+If you cannot complete the entire file within this response, do not pretend it is complete.
+
+ORIGINAL USER TASK:
+{request.task[:10000]}
+
+PROJECT CONTEXT:
+{(request.project_context or "None")[:3500]}
+
+IMPLEMENTATION PLAN:
+{json.dumps(plan, ensure_ascii=False)}
+
+FILE {index}/{len(plan["files"])}:
+PATH: {planned_file["path"]}
+PURPOSE: {planned_file["purpose"]}
+
+ALREADY GENERATED FILE PATHS:
+{json.dumps([item["path"] for item in generated_files], ensure_ascii=False)}
+
+Requirements:
+- Produce real, working, complete contents for this file, not a snippet or placeholder.
+- Follow the repository's existing language and conventions described in project context.
+- Implement only this planned file; do not output other files.
+- Do not claim tests were run.
+"""
+            try:
+                raw_file = await ask_ai(
+                    file_prompt,
+                    max_tokens=2800,
+                    provider=request.provider,
+                    include_github_tool=False,
+                )
+                file_content = extract_completed_file_content(raw_file)
+            except ValueError:
+                # Retry a truncated file once with a smaller, more focused response.
+                retry_prompt = (
+                    file_prompt
+                    + "\\n\\nRETRY: The previous response was truncated. Return a smaller, complete implementation "
+                    + "for this same file, preserve all essential requirements, and include the exact completion marker."
+                )
+                raw_file = await ask_ai(
+                    retry_prompt,
+                    max_tokens=1700,
+                    provider=request.provider,
+                    include_github_tool=False,
+                )
+                file_content = extract_completed_file_content(raw_file)
+            if len(file_content.encode("utf-8")) > 100000:
+                raise ValueError(
+                    "Generated file " + planned_file["path"] + " exceeds the 100 KB file limit; no repository changes were made."
+                )
+            generated_files.append({"path": planned_file["path"], "content": file_content})
+
+        # Phase 3: assemble and run all existing gates against the original task.
+        assembled = {
+            "title": plan["title"],
+            "summary": plan["summary"],
+            "tests_summary": "Files generated in separate bounded phases. Automated tests have not yet been executed.",
+            "files": generated_files,
+        }
+        spec = parse_build_spec(json.dumps(assembled, ensure_ascii=False), task_context=request.task)
         result = await asyncio.to_thread(
             publish_build_as_pull_request,
             request.repository,
