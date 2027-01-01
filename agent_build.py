@@ -516,9 +516,21 @@ def parse_build_spec(raw: str, task_context: str = "") -> dict[str, Any]:
 
 
 def validate_task_implementation_coverage(title: str, summary: str, files: list[dict[str, Any]], task_context: str = "") -> dict[str, Any]:
-    """Reject documentation-only output using both the model response and the original user task."""
+    """Reject output that does not contain production code in the explicitly requested language."""
     description = (str(title or "") + "\n" + str(summary or "") + "\n" + str(task_context or "")).lower()
-    paths = [str(item.get("path") or "").lower() for item in files]
+    task_description = str(task_context or "").lower()
+    paths = [str(item.get("path") or "").replace("\\", "/").lower() for item in files]
+
+    def is_test_path(path: str) -> bool:
+        parts = path.split("/")
+        name = parts[-1]
+        return (
+            any(part in {"test", "tests", "__tests__", "spec", "specs"} for part in parts[:-1])
+            or name.startswith(("test_", "spec_"))
+            or name.endswith(("_test.py", "_spec.py", ".test.js", ".test.jsx", ".test.ts", ".test.tsx",
+                              ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx"))
+        )
+
     documentation_only = bool(paths) and all(
         path.endswith((".md", ".txt", ".rst", ".adoc")) for path in paths
     )
@@ -531,10 +543,8 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
         r"task manager|crud|dashboard|software|feature|service|endpoint|database|game|calculator)\b",
         description,
     ))
-    # Mentioning README/documentation as one deliverable must not downgrade an app build
-    # into a docs-only task. Explicit docs-only requests have documentation intent but
-    # no implementation intent.
     docs_task = documentation_intent and not implementation_task
+
     placeholder_names = {
         "no_changes_needed.md", "readme_no_changes.md", "no_code_changes.md",
         "no_changes_required.md", "no_changes.md",
@@ -542,9 +552,6 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
     placeholder_only = bool(paths) and all(
         path.rsplit("/", 1)[-1] in placeholder_names for path in paths
     )
-    # Reject placeholder content even when the model disguises it with a source-code
-    # extension (for example src/placeholder.ts). Also reject model claims that no
-    # implementation is needed: generated output cannot certify its own completeness.
     placeholder_content_patterns = (
         r"placeholder file added to satisfy",
         r"no functional changes are made",
@@ -577,36 +584,71 @@ def validate_task_implementation_coverage(title: str, summary: str, files: list[
             "but the generated files contain documentation only. No branch or pull request was created. "
             "Generate the actual source, configuration, and relevant test files before retrying."
         )
+
+    # Tests and documentation are not production implementation. In particular, a
+    # test_*.py file must never satisfy the source-code requirement by itself.
+    production_paths = [path for path in paths if not is_test_path(path)]
+    implementation_extensions = (
+        ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs",
+        ".java", ".php", ".rb", ".html", ".css", ".sql", ".sh",
+    )
+    configuration_names = {
+        "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
+        "go.mod", "pom.xml", "composer.json",
+    }
+    production_source_paths = [
+        path for path in production_paths if path.endswith(implementation_extensions)
+    ]
+    source_paths = production_source_paths + [
+        path for path in production_paths
+        if path.rsplit("/", 1)[-1] in configuration_names
+    ]
+
     if implementation_task and not docs_task:
-        source_paths = [
-            path for path in paths
-            if path.endswith((
-                ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs",
-                ".java", ".php", ".rb", ".html", ".css", ".sql", ".sh",
-            )) or path.rsplit("/", 1)[-1] in {
-                "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
-                "go.mod", "pom.xml", "composer.json",
-            }
-        ]
-        if not source_paths:
+        if not production_source_paths:
             raise ValueError(
-                "Implementation coverage failed: no application source or project configuration file "
-                "was generated. No branch or pull request was created."
+                "Implementation coverage failed: no production application source file was generated. "
+                "Project configuration, documentation, and test files alone do not count as implementation. "
+                "No branch or pull request was created."
             )
+
+        # Honour an explicitly requested language from the user's original task.
+        # A source file in a different language must not pass merely because it has
+        # a source-code extension (for example, test_cac.py for a TypeScript task).
+        requested_language = None
+        language_rules = (
+            ("typescript", r"\btypescript\b|\bts/tsx\b", (".ts", ".tsx")),
+            ("javascript", r"\bjavascript\b|\bnode(?:\.js)?\b", (".js", ".mjs", ".cjs", ".jsx")),
+            ("python", r"\bpython\b|\bfastapi\b|\bflask\b|\bdjango\b", (".py",)),
+            ("go", r"\bgolang\b|\bgo language\b", (".go",)),
+            ("rust", r"\brust\b", (".rs",)),
+            ("java", r"\bjava\b", (".java",)),
+            ("php", r"\bphp\b", (".php",)),
+            ("ruby", r"\bruby\b|\brails\b", (".rb",)),
+        )
+        for language, pattern, extensions in language_rules:
+            if re.search(pattern, task_description, re.I):
+                requested_language = (language, extensions)
+                break
+        if requested_language:
+            language, extensions = requested_language
+            matching_sources = [
+                path for path in production_paths if path.endswith(extensions)
+            ]
+            if not matching_sources:
+                extension_list = ", ".join(extensions)
+                raise ValueError(
+                    "Implementation coverage failed: the original task explicitly requested "
+                    + language + ", but no production source file with the required extension(s) "
+                    + extension_list + " was generated. Tests, documentation, and unrelated-language "
+                    "files do not satisfy the requested implementation. No branch or pull request was created."
+                )
+
     return {
         "passed": True,
         "documentation_only": documentation_only,
-        "implementation_files": [
-            path for path in paths if path.endswith((
-                ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".py", ".go", ".rs",
-                ".java", ".php", ".rb", ".html", ".css", ".sql", ".sh",
-            )) or path.rsplit("/", 1)[-1] in {
-                "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
-                "go.mod", "pom.xml", "composer.json",
-            }
-        ],
+        "implementation_files": source_paths,
     }
-
 
 def _github_call(token: str, method: str, endpoint: str, payload: dict | None = None) -> dict:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
