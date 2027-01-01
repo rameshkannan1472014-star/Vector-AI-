@@ -417,6 +417,28 @@ def read_repository_context(token: str, repository: str, max_files: int = 8, max
     return {"default_branch": branch, "files": documents}
 
 
+def task_manager_implementation_contract(task_context: str) -> str:
+    """Return a concrete first-pass implementation contract for explicit Task Manager tasks."""
+    if not re.search(r"\\btask\\s*[- ]?manager\\b|\\bmanage\\s+tasks\\b", str(task_context or ""), re.I):
+        return ""
+    return (
+        "\\n\\nMANDATORY TASK MANAGER IMPLEMENTATION CONTRACT (apply on the FIRST generation):\\n"
+        "This is a complete browser application, not a generic CRUD/data repository. "
+        "Return production files that together implement: (1) typed TypeScript Task model and working create/edit/delete/toggle-completion actions; "
+        "(2) All/Active/Completed status filters; (3) case-insensitive search over task text; "
+        "(4) safe localStorage load/save with malformed-data recovery; "
+        "(5) a real semantic HTML page containing form, search, filter controls, task-list mount point, and script/style links; "
+        "(6) a separate complete responsive CSS file with mobile/tablet/desktop layout and at least one @media breakpoint; "
+        "(7) DOM event wiring and task rendering in the TypeScript application; "
+        "(8) meaningful automated tests for requested behavior when tests are requested. "
+        "The HTML must load the compiled JavaScript output from the TypeScript build, not a raw .ts file. "
+        "Inspect package.json and existing build tooling; add/update only necessary build configuration so the app can actually compile and run. "
+        "Do not substitute a repository class, API-only CRUD, Python, README, tests-only, placeholders, or pseudo-code. "
+        "Before returning, map every requested feature to the exact production file that implements it. "
+        "If the existing project has constraints, preserve them while still delivering the complete user-facing application."
+    )
+
+
 def build_spec_repair_prompt(
     repository: str,
     task_context: str,
