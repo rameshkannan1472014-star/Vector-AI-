@@ -16,6 +16,9 @@ app.include_router(coding_knowledge_router)
 from brain_ingestion import router as brain_ingestion_router
 app.include_router(brain_ingestion_router)
 
+from code_selection_agent import router as code_selection_agent_router
+app.include_router(code_selection_agent_router)
+
 from youtube_discovery import router as youtube_discovery_router
 app.include_router(youtube_discovery_router)
 
