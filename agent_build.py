@@ -471,7 +471,7 @@ def parse_build_file_plan(raw: str, max_files: int = 12) -> dict[str, Any]:
     for item in files:
         if not isinstance(item, dict):
             raise ValueError("Each planned file must include a path and purpose.")
-        path = str(item.get("path") or "").replace("\\\\", "/").strip()
+        path = str(item.get("path") or "").replace("\\", "/").strip()
         purpose = str(item.get("purpose") or "").strip()[:500]
         if (not path or path.startswith("/") or any(part in ("", ".", "..") for part in path.split("/"))
                 or len(path) > 180 or not purpose):
