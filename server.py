@@ -3035,7 +3035,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 )
                 if re.search(r"\\btask\\s*[- ]?manager\\b|\\bmanage\\s+tasks\\b", build_prompt_text, re.I):
                     build_prompt += (
-                        "\\n\\nMANDATORY TASK MANAGER APPLICATION CONTRACT (not optional):\\n"
+                        "\\n\\nMANDATORY TASK MANAGER APPLICATION CONTRACT (not optional):\n"
                         "Do not return a generic repository/data-layer class. Build the actual browser application. "
                         "Generate a TypeScript application module, an HTML page that loads it, a separate CSS stylesheet, "
                         "and automated tests. Define a typed Task model and implement create, edit, delete, toggle-completion, "
