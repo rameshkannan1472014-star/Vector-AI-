@@ -414,6 +414,39 @@ class AgentBuildSpecTests(unittest.TestCase):
         github_call.assert_not_called()
 
 
+    def test_task_manager_gate_rejects_python_chatbot_and_missing_browser_artifacts(self):
+        files = [
+            {"path": "assistant.py", "content": "def reply(message): return 'hello'"},
+            {"path": "test_assistant.py", "content": "def test_reply(): assert True"},
+        ]
+        task = (
+            "Build a complete TypeScript Task Manager web application with create/edit/delete tasks, "
+            "completion state, status filters, search, localStorage persistence, a user interface, "
+            "responsive styling and automated tests."
+        )
+        from agent_build import validate_task_implementation_coverage
+        with self.assertRaisesRegex(ValueError, "requires a production TypeScript module"):
+            validate_task_implementation_coverage("Friendly Plain Text Chat Assistant", "A Python chatbot", files, task)
+
+    def test_publish_gate_rejects_task_manager_chatbot_before_creating_branch(self):
+        files = [
+            {"path": "assistant.py", "content": "def reply(message): return 'hello'"},
+            {"path": "test_assistant.py", "content": "def test_reply(): assert True"},
+        ]
+        spec = {"title": "Friendly Plain Text Chat Assistant", "summary": "Python chatbot", "files": files}
+        from agent_build import publish_build_as_pull_request
+        with patch("agent_build._github_call") as github_call:
+            with self.assertRaisesRegex(ValueError, "requires a production TypeScript module"):
+                publish_build_as_pull_request(
+                    "octocat/demo", "main", spec, "test-token",
+                    task_context=(
+                        "Build a complete TypeScript Task Manager web application with create/edit/delete tasks, "
+                        "completion state, status filters, search, localStorage persistence, a user interface, "
+                        "responsive styling and automated tests."
+                    ),
+                )
+            github_call.assert_not_called()
+
     def test_task_manager_gate_rejects_generic_repository_crud_only(self):
         files = [{
             "path": "src/repository.ts",
@@ -441,6 +474,7 @@ class AgentBuildSpecTests(unittest.TestCase):
                 function completeTask(id: string) { const task = tasks.find(t => t.id === id); if (task) task.completed = true; }
                 document.querySelector('main')?.insertAdjacentHTML('beforeend', '<form><input><button>Add</button></form>');
             """},
+            {"path": "index.html", "content": "<!doctype html><html><head><link rel='stylesheet' href='src/style.css'></head><body><main><form><input><button>Add</button></form><script type='module' src='dist/app.js'></script></main></body></html>"},
             {"path": "src/style.css", "content": "@media (max-width: 600px) { main { display: grid; grid-template-columns: 1fr; } }"},
             {"path": "tests/app.test.ts", "content": "describe('tasks', () => { it('creates a task', () => {}); });"},
         ]
