@@ -360,5 +360,42 @@ class AgentBuildSpecTests(unittest.TestCase):
         github_call.assert_not_called()
 
 
+    def test_task_manager_gate_rejects_generic_repository_crud_only(self):
+        files = [{
+            "path": "src/repository.ts",
+            "content": """
+                export interface Repository { get(id: string): unknown; list(): unknown[]; create(data: unknown): unknown; update(id: string, data: unknown): unknown; delete(id: string): void; }
+                export class InMemoryRepository implements Repository { get(id: string) { return null; } list() { return []; } create(data: unknown) { return data; } update(id: string, data: unknown) { return data; } delete(id: string) {} }
+            """,
+        }]
+        task = ("Build a complete TypeScript Task Manager web app with create/edit/delete tasks, "
+                "complete/pending status, filters, search, localStorage, responsive UI and automated tests.")
+        with self.assertRaisesRegex(ValueError, "Task Manager production code is missing"):
+            from agent_build import validate_task_implementation_coverage
+            validate_task_implementation_coverage("Task Manager", "", files, task)
+
+    def test_task_manager_gate_accepts_feature_complete_source_and_tests(self):
+        files = [
+            {"path": "src/app.ts", "content": """
+                interface Task { id: string; title: string; completed: boolean }
+                const tasks: Task[] = [];
+                function addTask(title: string) { tasks.push({id: crypto.randomUUID(), title, completed:false}); localStorage.setItem('tasks', JSON.stringify(tasks)); }
+                function editTask(id: string, title: string) { const task = tasks.find(t => t.id === id); if (task) task.title = title; }
+                function deleteTask(id: string) { const index = tasks.findIndex(t => t.id === id); if (index >= 0) tasks.splice(index, 1); }
+                function filterTasks(status: string) { return tasks.filter(t => status === 'all' || (status === 'completed' ? t.completed : !t.completed)); }
+                function searchTasks(query: string) { return tasks.filter(t => t.title.toLowerCase().includes(query.toLowerCase())); }
+                function completeTask(id: string) { const task = tasks.find(t => t.id === id); if (task) task.completed = true; }
+                document.querySelector('main')?.insertAdjacentHTML('beforeend', '<form><input><button>Add</button></form>');
+            """},
+            {"path": "src/style.css", "content": "@media (max-width: 600px) { main { display: grid; grid-template-columns: 1fr; } }"},
+            {"path": "tests/app.test.ts", "content": "describe('tasks', () => { it('creates a task', () => {}); });"},
+        ]
+        task = ("Build a complete TypeScript Task Manager web app with create/edit/delete tasks, "
+                "complete/pending status, filters, search, localStorage, responsive UI and automated tests.")
+        from agent_build import validate_task_implementation_coverage
+        result = validate_task_implementation_coverage("Task Manager", "", files, task)
+        self.assertTrue(result["passed"])
+
+
 if __name__ == "__main__":
     unittest.main()
