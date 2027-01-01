@@ -288,6 +288,45 @@ class AgentBuildSpecTests(unittest.TestCase):
         result = parse_build_spec(raw)
         self.assertEqual(result["files"][0]["path"], "README.md")
 
+    def test_rejects_readme_and_test_file_only_for_typescript_application(self):
+        raw = json.dumps({
+            "title": "Friendly Guide and Tests for Short",
+            "summary": "Updated the project guide and added calculator tests.",
+            "files": [
+                {"path": "README.md", "content": "# Guide\nUpdated project guide."},
+                {"path": "test_cac.py", "content": "def test_add():\n    assert 1 + 1 == 2\n"},
+            ],
+        })
+        task = (
+            "Build a complete TypeScript Task Manager web application in the repository. "
+            "Allow users to add, edit, complete, delete, and filter tasks."
+        )
+        with self.assertRaisesRegex(ValueError, "no production application source|explicitly requested typescript"):
+            parse_build_spec(raw, task_context=task)
+
+    def test_rejects_wrong_language_production_source_for_typescript_task(self):
+        raw = json.dumps({
+            "title": "Build task manager",
+            "summary": "Implemented a Python task manager.",
+            "files": [{"path": "app.py", "content": "def add_task(title):\n    return title\n"}],
+        })
+        task = "Build a complete TypeScript Task Manager web application."
+        with self.assertRaisesRegex(ValueError, "explicitly requested typescript"):
+            parse_build_spec(raw, task_context=task)
+
+    def test_accepts_typescript_production_source_for_typescript_task(self):
+        raw = json.dumps({
+            "title": "Build task manager",
+            "summary": "Implemented task creation in TypeScript.",
+            "files": [
+                {"path": "src/tasks.ts", "content": "export type Task = { id: string; title: string; done: boolean };"},
+                {"path": "src/tasks.test.ts", "content": "import { describe, it } from 'node:test';"},
+            ],
+        })
+        task = "Build a complete TypeScript Task Manager web application."
+        result = parse_build_spec(raw, task_context=task)
+        self.assertEqual(result["files"][0]["path"], "src/tasks.ts")
+
     def test_rejects_empty_or_missing_files(self):
         with self.assertRaisesRegex(ValueError, "did not provide"):
             parse_build_spec('{"files":[]}')
