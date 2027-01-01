@@ -3033,6 +3033,21 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     + "\nEXISTING SOURCE SNAPSHOT:\n" + (source_context or "No readable source files were returned.")
                     + "\n\nUSER TASK:\n" + build_prompt_text[:24000]
                 )
+                if re.search(r"\\btask\\s*[- ]?manager\\b|\\bmanage\\s+tasks\\b", build_prompt_text, re.I):
+                    build_prompt += (
+                        "\\n\\nMANDATORY TASK MANAGER APPLICATION CONTRACT (not optional):\\n"
+                        "Do not return a generic repository/data-layer class. Build the actual browser application. "
+                        "Generate a TypeScript application module, an HTML page that loads it, a separate CSS stylesheet, "
+                        "and automated tests. Define a typed Task model and implement create, edit, delete, toggle-completion, "
+                        "All/Active/Completed filtering, case-insensitive search, and localStorage load/save with safe handling "
+                        "of missing or malformed stored data. The HTML must contain a real task form, title/description inputs, "
+                        "submit/edit/cancel controls, search input, status filter controls, task list, and empty state. "
+                        "Wire every control to the TypeScript application; render tasks from state and update the DOM after "
+                        "every action. Persist every mutation. CSS must style the complete interface and include a real @media "
+                        "query for narrow mobile screens. Tests must cover create/edit/delete, completion, filters, search, "
+                        "and persistence. Do not put all code in README or tests, and do not merely describe features. "
+                        "Verify that the HTML references the actual TypeScript build output."
+                    )
                 # Repository coding builds consult both PostgreSQL knowledge stores first.
                 # Groq generates code; PostgreSQL supplies retrieved expertise and references.
                 knowledge_context = ""
