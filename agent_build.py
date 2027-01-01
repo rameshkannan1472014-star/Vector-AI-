@@ -445,6 +445,66 @@ def build_spec_repair_prompt(
     )
 
 
+
+def parse_build_file_plan(raw: str, max_files: int = 12) -> dict[str, Any]:
+    """Parse a small planning response listing the files to generate in separate calls."""
+    text = (raw or "").strip()
+    decoder = json.JSONDecoder()
+    plan = None
+    for index, char in enumerate(text):
+        if char != "{":
+            continue
+        try:
+            candidate, _ = decoder.raw_decode(text[index:])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(candidate, dict) and isinstance(candidate.get("files"), list):
+            plan = candidate
+            break
+    if plan is None:
+        raise ValueError("The coding planner returned incomplete or invalid JSON; no repository changes were made.")
+    files = plan.get("files")
+    if not files or len(files) > max_files:
+        raise ValueError(f"The coding planner must specify between 1 and {max_files} files.")
+    normalized = []
+    seen = set()
+    for item in files:
+        if not isinstance(item, dict):
+            raise ValueError("Each planned file must include a path and purpose.")
+        path = str(item.get("path") or "").replace("\\", "/").strip()
+        purpose = str(item.get("purpose") or "").strip()[:500]
+        if (not path or path.startswith("/") or any(part in ("", ".", "..") for part in path.split("/"))
+                or len(path) > 180 or not purpose):
+            raise ValueError("The coding planner returned an unsafe path or missing file purpose.")
+        lower = path.lower()
+        if lower in BLOCKED_NAMES or lower.split("/")[-1].startswith(".env") or lower.startswith(".github/workflows/") or any(part in BLOCKED_PARTS for part in lower.split("/")):
+            raise ValueError("The coding planner attempted to modify a protected file.")
+        if lower in seen:
+            raise ValueError("The coding planner returned duplicate file paths.")
+        seen.add(lower)
+        normalized.append({"path": path, "purpose": purpose})
+    return {"title": str(plan.get("title") or "Implement requested project")[:160],
+            "summary": str(plan.get("summary") or "Implementation generated in bounded file-sized phases.")[:2000],
+            "files": normalized}
+
+
+def extract_completed_file_content(raw: str) -> str:
+    """Accept a file only when the model emitted the explicit completion sentinel."""
+    text = (raw or "").strip()
+    marker = "<<<VECTOR_FILE_COMPLETE>>>"
+    if not text.endswith(marker):
+        raise ValueError("A generated file was cut off before its completion marker; no files were published.")
+    content = text[:-len(marker)].rstrip()
+    lines = content.splitlines()
+    if lines and lines[0].strip().startswith("```"):
+        lines = lines[1:]
+    if lines and lines[-1].strip() == "```":
+        lines = lines[:-1]
+    content = "\n".join(lines).rstrip()
+    if not content:
+        raise ValueError("The coding model returned an empty file.")
+    return content
+
 def parse_build_spec(raw: str, task_context: str = "") -> dict[str, Any]:
     text = (raw or "").strip()
     fence = chr(96) * 3

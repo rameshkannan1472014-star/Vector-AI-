@@ -3,7 +3,7 @@ import json
 import unittest
 
 from unittest.mock import patch
-from agent_build import build_spec_repair_prompt, parse_build_spec, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
+from agent_build import build_spec_repair_prompt, parse_build_spec, parse_build_file_plan, extract_completed_file_content, is_chat_build_request, extract_repository_from_context, extract_repository_from_prompt, validate_generated_files, _git_auth_environment, _parse_git_tree_blob_shas, run_isolated_project_checks
 
 
 class AgentBuildSpecTests(unittest.TestCase):
@@ -144,6 +144,23 @@ class AgentBuildSpecTests(unittest.TestCase):
         self.assertIn("at least one real file", prompt)
         self.assertIn("no-change placeholders", prompt)
         self.assertIn("README-only output", prompt)
+
+
+    def test_parses_bounded_file_plan(self):
+        result = parse_build_file_plan(json.dumps({"title":"App","files":[{"path":"src/app.ts","purpose":"Main app"}]}))
+        self.assertEqual(result["files"][0]["path"], "src/app.ts")
+
+    def test_rejects_unsafe_file_plan_path(self):
+        with self.assertRaisesRegex(ValueError, "unsafe path"):
+            parse_build_file_plan(json.dumps({"files":[{"path":"../secret","purpose":"bad"}]}))
+
+    def test_requires_file_completion_marker(self):
+        with self.assertRaisesRegex(ValueError, "cut off"):
+            extract_completed_file_content("const app = true;")
+
+    def test_extracts_completed_file_and_strips_fence(self):
+        result = extract_completed_file_content("```ts\nconst app = true;\n```\n<<<VECTOR_FILE_COMPLETE>>>")
+        self.assertEqual(result, "const app = true;")
 
     def test_rejects_truncated_json_without_partial_files(self):
         raw = '{"title":"Partial build","files":[{"path":"app.js","content":"const x = 1;'
