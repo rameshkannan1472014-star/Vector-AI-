@@ -1776,11 +1776,19 @@ def generate_primary_coding_response(prompt: str, max_tokens: int = 6000, json_m
 
     requested_tokens = max(1024, min(int(max_tokens or 6000), 8192))
     compact_prompt = prompt[:int(os.getenv("GROQ_BUILD_PROMPT_CHAR_LIMIT", "90000"))]
-    answer = generate_groq_coding_response(
-        compact_prompt,
-        max_tokens=requested_tokens,
-        json_mode=json_mode,
-    )
+    from groq_retry import ProviderRateLimitError
+    try:
+        answer = generate_groq_coding_response(
+            compact_prompt,
+            max_tokens=requested_tokens,
+            json_mode=json_mode,
+        )
+    except ProviderRateLimitError:
+        if not (os.getenv("LOCAL_CODING_MODEL_URL", "").strip()
+                and os.getenv("LOCAL_CODING_MODEL", "").strip()):
+            raise
+        from coding_fallback import local_coding_response
+        answer = local_coding_response(compact_prompt, requested_tokens, json_mode)
     if not isinstance(answer, str) or not answer.strip():
         raise RuntimeError("Groq returned an empty repository coding response.")
     return answer.strip()
@@ -6645,5 +6653,6 @@ if __name__ == "__main__":
         port=PORT,
         reload=False
     )
+
 
 
