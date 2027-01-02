@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from typing import Any
+from typing import Any, Callable
 from datetime import datetime
 
 MAX_FILES = 12
@@ -587,6 +587,77 @@ def extract_completed_file_content(raw: str) -> str:
     if not content:
         raise ValueError("The coding model returned an empty file.")
     return content
+
+
+def generate_build_spec_in_phases(
+    generate_response,
+    base_prompt: str,
+    task_context: str,
+    repository: str,
+    source_context: str = "",
+) -> dict[str, Any]:
+    """Generate a compact plan and complete files separately; never serialize a whole project with the model."""
+    contract = task_manager_implementation_contract(task_context)
+    planner_prompt = (
+        "You are Vector's repository coding planner. Break the task into a complete plan of at most 10 files. "
+        "Return ONLY JSON: {\"title\":\"...\",\"summary\":\"...\",\"files\":[{\"path\":\"relative/path.ext\",\"purpose\":\"what this file implements\"}]}. "
+        "Include required production files, configuration and relevant tests. Do not plan documentation-only changes, placeholders, secrets, credentials, environment files, or GitHub workflow files. "
+        "Use existing project conventions.\n\nREPOSITORY: " + str(repository or "")
+        + "\nTASK:\n" + str(task_context or "")[:14000]
+        + "\nPROJECT SOURCE CONTEXT:\n" + str(source_context or "")[:12000]
+    ) + contract
+    plan_raw = generate_response(planner_prompt, 1800, True)
+    try:
+        plan = parse_build_file_plan(plan_raw, max_files=10)
+    except ValueError:
+        if not re.search(r"\btask\s*[- ]?manager\b|\bmanage\s+tasks\b", str(task_context or ""), re.I):
+            raise
+        plan = default_task_manager_file_plan()
+    validate_task_manager_file_plan(plan, task_context)
+
+    completed: list[dict[str, str]] = []
+    for index, item in enumerate(plan["files"], start=1):
+        prompt = (
+            "You are Vector, implementing ONE file in a repository project. Return the COMPLETE contents of exactly this file, "
+            "followed by the exact final line <<<VECTOR_FILE_COMPLETE>>>. No explanation. If unable to finish, do not emit the marker.\n"
+            "REPOSITORY: " + str(repository or "")
+            + "\nORIGINAL TASK:\n" + str(task_context or "")[:12000]
+            + "\nPROJECT SOURCE CONTEXT:\n" + str(source_context or "")[:9000]
+            + "\nIMPLEMENTATION PLAN:\n" + json.dumps(plan, ensure_ascii=False)[:7000]
+            + "\nFILE " + str(index) + "/" + str(len(plan["files"]))
+            + "\nPATH: " + item["path"] + "\nPURPOSE: " + item["purpose"]
+            + "\nALREADY COMPLETED FILES: "
+            + json.dumps([f["path"] for f in completed], ensure_ascii=False)
+            + "\nImplement real working code. Preserve unrelated behavior. Do not claim tests ran."
+        ) + contract
+        for attempt in range(3):
+            try:
+                raw = generate_response(prompt, 6500, True)
+                content = extract_completed_file_content(raw)
+                if len(content.encode("utf-8")) > 100000:
+                    raise ValueError("Generated file " + item["path"] + " exceeds the 100 KB limit.")
+                completed.append({"path": item["path"], "content": content})
+                break
+            except (ValueError, RuntimeError) as error:
+                if attempt >= 2:
+                    raise ValueError(
+                        "Could not generate complete file " + item["path"]
+                        + " after 3 bounded attempts; no repository changes were made. " + str(error)
+                    ) from error
+                prompt += (
+                    "\nRETRY ONLY THIS FILE. The previous response was incomplete or invalid: "
+                    + str(error)[:500]
+                    + ". Return the full file again and include the completion marker only if complete."
+                )
+
+    assembled = {
+        "title": plan["title"],
+        "summary": plan["summary"],
+        "tests_summary": "Generated as separate complete files; tests have not yet been executed.",
+        "files": completed,
+    }
+    return parse_build_spec(json.dumps(assembled, ensure_ascii=False), task_context=task_context)
+
 
 def parse_build_spec(raw: str, task_context: str = "") -> dict[str, Any]:
     text = (raw or "").strip()
