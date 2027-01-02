@@ -583,7 +583,7 @@ class AgentRequest(BaseModel):
         max_length=MAX_PROMPT_CHARS
     )
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
     def get_task(self):
 
@@ -628,7 +628,7 @@ class ExplainRequest(BaseModel):
 
     action: Optional[str] = "explain"
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 # HELPER FUNCTIONS
 # ============================================================
 
@@ -5057,7 +5057,7 @@ class ProjectAIRequest(BaseModel):
         max_length=MAX_CODE_CHARS
     )
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
     history: list[dict[str, str]] = Field(
         default_factory=list,
@@ -5067,7 +5067,7 @@ class ProjectAIRequest(BaseModel):
 
 class ProjectPlanRequest(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list, max_length=80)
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
 
 @app.post("/api/project/ask")
@@ -5282,7 +5282,7 @@ class ProjectAnalyzeRequest(BaseModel):
 
     project_id: str
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
 
 @app.post("/api/project/analyze")
