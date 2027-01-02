@@ -217,3 +217,36 @@ def parse_implementation_review(raw: str, analysis: dict[str, Any],
         "tests_assessment": str(data.get("tests_assessment") or "")[:2000],
         "summary": str(data.get("summary") or "")[:2000],
     }
+
+
+def sanitize_task_analysis_knowledge(analysis: dict[str, Any], knowledge_context: str,
+                                    structured_brain_context: str) -> dict[str, Any]:
+    """Remove unsupported model-generated citations without discarding a valid task plan.
+
+    Knowledge is optional guidance, not a prerequisite for understanding the task.
+    Only references literally present in retrieved context may be retained. Rejected
+    citations are recorded as knowledge gaps; acceptance requirements remain intact.
+    """
+    sanitized = dict(analysis)
+    available = (str(knowledge_context or "") + "\\n" + str(structured_brain_context or "")).casefold()
+    valid = []
+    gaps = list(sanitized.get("knowledge_gaps") or [])
+    rejected = 0
+    for item in sanitized.get("relevant_knowledge") or []:
+        if not isinstance(item, dict):
+            rejected += 1
+            continue
+        reference = str(item.get("reference") or "").strip()
+        application = str(item.get("application") or "").strip()
+        if reference and application and reference.casefold() in available:
+            valid.append({"reference": reference, "application": application})
+        else:
+            rejected += 1
+    sanitized["relevant_knowledge"] = valid
+    if rejected:
+        gaps.append(
+            str(rejected) + " unsupported knowledge citation(s) were rejected; "
+            "continue using verified repository context and mark uncovered topics explicitly."
+        )
+    sanitized["knowledge_gaps"] = list(dict.fromkeys(str(gap) for gap in gaps if str(gap).strip()))
+    return sanitized
