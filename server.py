@@ -2926,6 +2926,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
             extract_repository_from_prompt,
             read_repository_context,
             parse_build_spec,
+            generate_build_spec_in_phases,
             build_spec_repair_prompt,
             task_manager_implementation_contract,
             publish_build_as_pull_request,
@@ -3098,10 +3099,14 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 generation_error = None
                 for generation_attempt in range(3):
                     try:
-                        raw_spec = await asyncio.to_thread(
-                            generate_primary_coding_response, generation_prompt, 8000, True
+                        build_spec = await asyncio.to_thread(
+                            generate_build_spec_in_phases,
+                            generate_primary_coding_response,
+                            generation_prompt,
+                            build_prompt_text,
+                            selected_repo,
+                            source_context,
                         )
-                        build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                         break
                     except (ValueError, RuntimeError) as error:
                         generation_error = error
