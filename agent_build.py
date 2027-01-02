@@ -561,7 +561,7 @@ def parse_build_file_plan(raw: str, max_files: int = 12) -> dict[str, Any]:
             raise ValueError("The coding planner returned an unsafe path or missing file purpose.")
         lower = path.lower()
         if lower in BLOCKED_NAMES or lower.split("/")[-1].startswith(".env") or lower.startswith(".github/workflows/") or any(part in BLOCKED_PARTS for part in lower.split("/")):
-            raise ValueError("The coding planner attempted to modify a protected file.")
+            raise ValueError("The coding planner attempted to modify a protected path: " + path + ". Do not generate or modify this path; choose a safe application source, test, or configuration path instead.")
         if lower in seen:
             raise ValueError("The coding planner returned duplicate file paths.")
         seen.add(lower)
