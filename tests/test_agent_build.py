@@ -601,3 +601,45 @@ class AgentBuildSpecTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhasedGenerationTests(unittest.TestCase):
+    def test_truncated_file_retries_only_that_file_and_keeps_completed_files(self):
+        from agent_build import generate_build_spec_in_phases
+        calls = []
+
+        def fake_generate(prompt, max_tokens, include_tools):
+            calls.append(prompt)
+            if "Return ONLY JSON:" in prompt:
+                return '{"title":"Demo","summary":"Demo app","files":[' \
+                       '{"path":"src/one.py","purpose":"first file"},' \
+                       '{"path":"src/two.py","purpose":"second file"}]}'
+            if "PATH: src/one.py" in prompt:
+                return "print('one')\n<<<VECTOR_FILE_COMPLETE>>>"
+            if "PATH: src/two.py" in prompt and "RETRY ONLY THIS FILE" not in prompt:
+                return "print('truncated')"
+            if "PATH: src/two.py" in prompt:
+                assert "src/one.py" in prompt
+                return "print('two')\n<<<VECTOR_FILE_COMPLETE>>>"
+            raise AssertionError("Unexpected generation prompt")
+
+        spec = generate_build_spec_in_phases(
+            fake_generate, "base prompt", "Create a tiny Python app", "owner/repo", "existing source"
+        )
+        self.assertEqual([f["path"] for f in spec["files"]], ["src/one.py", "src/two.py"])
+        self.assertIn("print('one')", spec["files"][0]["content"])
+        self.assertIn("print('two')", spec["files"][1]["content"])
+        self.assertEqual(sum("PATH: src/one.py" in p for p in calls), 1)
+        self.assertEqual(sum("PATH: src/two.py" in p for p in calls), 2)
+
+    def test_invalid_planner_json_stops_without_creating_a_build(self):
+        from agent_build import generate_build_spec_in_phases
+
+        def fake_generate(prompt, max_tokens, include_tools):
+            return '{"title":"broken","files":['
+
+        with self.assertRaisesRegex(ValueError, "planner returned incomplete or invalid JSON"):
+            generate_build_spec_in_phases(
+                fake_generate, "base", "Create a Python app", "owner/repo", ""
+            )
+
