@@ -508,6 +508,8 @@ def build_spec_repair_prompt(
         "Never return README-only output, no-change placeholders, empty files, snippets, TODOs, or pseudo-code. "
         "Preserve existing behaviour and UI outside the requested change. Never claim tests were run. "
         "Do not modify credentials, environment files, secrets, or GitHub workflow files. "
+        "Never include .env files, secrets.json, id_rsa, .git, .github/workflows, __pycache__, or node_modules. "
+        "If the failure identifies a protected path, omit that path entirely and implement the requested behavior through permitted application source, tests, and configuration files. Do not try a renamed secret/workflow file. "
         "Use safe relative paths, at most 12 files, each under 100 KB.\n\n"
         "EXACT COVERAGE/PARSE FAILURE:\n" + str(failure_reason or "Previous build output was rejected.")[:3000]
         + "\n\nREPOSITORY: " + str(repository or "")
@@ -631,7 +633,7 @@ def parse_build_spec(raw: str, task_context: str = "") -> dict[str, Any]:
             raise ValueError("A generated file has an unsafe repository path.")
         lower = path.lower()
         if lower in BLOCKED_NAMES or lower.split("/")[-1].startswith(".env") or lower.startswith(".github/workflows/") or any(part in BLOCKED_PARTS for part in lower.split("/")):
-            raise ValueError("The build attempted to modify a protected path.")
+            raise ValueError("The build attempted to modify a protected path: " + path + ". Do not generate or modify this path; choose a safe application source, test, or configuration path instead.")
         if not re.fullmatch(r"[A-Za-z0-9._/@+-]+", path):
             raise ValueError("A generated file path contains unsupported characters.")
         if path in seen:
