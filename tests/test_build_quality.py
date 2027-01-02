@@ -156,3 +156,18 @@ class TaskQualityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class ExplicitAcceptanceFallbackTests(unittest.TestCase):
+    def test_recovers_requirements_from_numbered_user_task_when_model_omits_them(self):
+        raw = json.dumps({"task_type": "implementation", "summary": "Build the requested task manager.", "requirements": [], "implementation_plan": ["Implement the task manager UI."], "test_plan": ["Test task creation and persistence."]})
+        task = "Build a complete Task Manager application.\nRequired functionality\n1. Add tasks with a title and description.\n2. Edit and delete existing tasks.\n3. Mark tasks as completed or active.\n4. Filter tasks by All, Active, and Completed.\n5. Search tasks by title or description."
+        result = parse_task_analysis(raw, task=task)
+        self.assertEqual(len(result["requirements"]), 5)
+        self.assertIn("Add tasks with a title and description.", [item["requirement"] for item in result["requirements"]])
+
+    def test_does_not_invent_requirements_for_unstructured_vague_task(self):
+        raw = json.dumps({"summary": "Do the thing", "requirements": []})
+        with self.assertRaisesRegex(ValueError, "no explicit numbered or bulleted"):
+            parse_task_analysis(raw, task="Make it better.")

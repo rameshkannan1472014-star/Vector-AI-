@@ -3070,7 +3070,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         3000,
                         True,
                     )
-                    task_analysis = parse_task_analysis(task_analysis_raw)
+                    task_analysis = parse_task_analysis(task_analysis_raw, task=build_prompt_text)
                     task_analysis = sanitize_task_analysis_knowledge(
                         task_analysis, knowledge_context, structured_brain_context
                     )

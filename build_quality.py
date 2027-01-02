@@ -59,11 +59,36 @@ def _json_object(raw: str) -> dict[str, Any]:
     raise ValueError("Task analysis/review did not return a valid JSON object.")
 
 
-def parse_task_analysis(raw: str) -> dict[str, Any]:
+def extract_explicit_acceptance_requirements(task: str) -> list[dict[str, str]]:
+    """Recover testable requirements only from explicit user-authored list items."""
+    requirements: list[dict[str, str]] = []
+    seen = set()
+    for line in str(task or "").splitlines():
+        match = re.match(r"^\s*(?:[-*•]\s+|\d+[.)]\s+)(.+?)\s*$", line)
+        if not match:
+            continue
+        value = re.sub(r"\s+", " ", match.group(1)).strip(" \t-*")
+        value = re.sub(r"\*\*(.*?)\*\*", r"\1", value).strip()
+        if len(value) < 12 or len(value) > 500:
+            continue
+        if re.match(r"^(requirements|required functionality|ui requirements|engineering requirements|mandatory verification|publication rules|implementation rules|github publication)\b", value, re.I):
+            continue
+        key = re.sub(r"\W+", " ", value.lower()).strip()
+        if key in seen:
+            continue
+        seen.add(key)
+        requirements.append({"id": "R" + str(len(requirements) + 1), "requirement": value})
+        if len(requirements) >= 30:
+            break
+    return requirements
+
+def parse_task_analysis(raw: str, task: str = "") -> dict[str, Any]:
     data = _json_object(raw)
     requirements = data.get("requirements")
     if not isinstance(requirements, list) or not requirements:
-        raise ValueError("Task analysis failed: no concrete acceptance requirements were identified.")
+        requirements = extract_explicit_acceptance_requirements(task)
+    if not requirements:
+        raise ValueError("Task analysis failed: the model omitted requirements and the original task contained no explicit numbered or bulleted acceptance items.")
     if len(requirements) > 30:
         raise ValueError("Task analysis failed: more than 30 requirements; split or consolidate the plan.")
     normalized = []
