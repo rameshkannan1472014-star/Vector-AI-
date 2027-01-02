@@ -538,7 +538,7 @@ class CodeReviewRequest(BaseModel):
         max_length=50
     )
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
     def get_code(self):
 
@@ -583,7 +583,7 @@ class AgentRequest(BaseModel):
         max_length=MAX_PROMPT_CHARS
     )
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
     def get_task(self):
 
@@ -628,7 +628,7 @@ class ExplainRequest(BaseModel):
 
     action: Optional[str] = "explain"
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 # HELPER FUNCTIONS
 # ============================================================
 
@@ -1720,78 +1720,28 @@ def _groq_rate_limit_message(error: Exception) -> str:
     return "Groq temporarily rate-limited this API key." + retry_note + (" Details: " + detail[:220] if detail else "")
 
 
-def generate_gemini_coding_response(prompt: str, max_tokens: int = 6000, json_mode: bool = True) -> str:
-    """Generate repository build specifications with configured Gemini key failover."""
-    if not get_gemini_api_keys():
-        raise RuntimeError("No Gemini API keys are configured for coding builds.")
+def generate_primary_coding_response(prompt: str, max_tokens: int = 6000, json_mode: bool = True) -> str:
+    """Generate repository build specifications with Groq as the primary coding provider.
+
+    Gemini is intentionally not called by the repository build pipeline: a depleted
+    Gemini free-tier quota must not block coding or repair attempts.
+    """
+    if not os.getenv("GROQ_API_KEY", "").strip():
+        raise RuntimeError(
+            "Groq is not configured. Add GROQ_API_KEY to the server environment; "
+            "repository coding will not fall back to an exhausted Gemini quota."
+        )
 
     requested_tokens = max(1024, min(int(max_tokens or 6000), 8192))
-    compact_prompt = prompt[:int(os.getenv("GEMINI_BUILD_PROMPT_CHAR_LIMIT", "90000"))]
-
-    def generate(client):
-        last_error = None
-        for model_name in [DEFAULT_MODEL, *GEMINI_FALLBACK_MODELS]:
-            try:
-                config = types.GenerateContentConfig(
-                    system_instruction=SYSTEM_INSTRUCTION,
-                    temperature=0.2,
-                    max_output_tokens=requested_tokens,
-                    response_mime_type="application/json" if json_mode else "text/plain",
-                )
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=compact_prompt,
-                    config=config,
-                )
-                answer = getattr(response, "text", None)
-                if not isinstance(answer, str) or not answer.strip():
-                    raise RuntimeError("Gemini returned an empty coding response.")
-                candidates = getattr(response, "candidates", None) or []
-                if candidates:
-                    finish_reason = getattr(candidates[0], "finish_reason", None)
-                    if str(finish_reason).upper().endswith("MAX_TOKENS"):
-                        raise RuntimeError("Gemini stopped the coding response at its output-token limit.")
-                logger.info("Repository coding build generated with Gemini model %s.", model_name)
-                return answer
-            except Exception as error:
-                last_error = error
-                if not is_gemini_key_or_capacity_error(error):
-                    raise
-                logger.warning("Gemini coding model %s unavailable; trying the next configured model.", model_name)
-        raise last_error or RuntimeError("No configured Gemini coding model could complete the request.")
-
-    try:
-        return run_with_gemini_failover(generate)
-    except Exception as gemini_error:
-        # Repository builds also need to survive transient Gemini 5xx outages.
-        # Groq's helper applies its own strict prompt/output budget and JSON mode.
-        status = getattr(gemini_error, "code", None) or getattr(gemini_error, "status_code", None)
-        response_obj = getattr(gemini_error, "response", None)
-        status = status or getattr(response_obj, "status_code", None)
-        try:
-            transient_service_error = int(status) in {500, 502, 503, 504}
-        except (TypeError, ValueError):
-            transient_service_error = any(
-                marker in str(gemini_error).lower()
-                for marker in ("500 internal", "502 bad gateway", "503 unavailable", "504 gateway")
-            )
-        if transient_service_error and os.getenv("GROQ_API_KEY", "").strip():
-            logger.warning(
-                "Gemini coding models are temporarily unavailable (status=%s); trying Groq coding fallback.",
-                status or "unknown",
-            )
-            try:
-                answer = generate_groq_coding_response(compact_prompt, requested_tokens, json_mode)
-                logger.info("Repository coding build recovered using the Groq backup model.")
-                return answer
-            except Exception as fallback_error:
-                logger.exception("Groq coding fallback also failed after Gemini service outage.")
-                raise RuntimeError(
-                    "Gemini is temporarily unavailable and the Groq coding backup also failed: "
-                    + str(fallback_error)[:300]
-                ) from fallback_error
-        raise
-
+    compact_prompt = prompt[:int(os.getenv("GROQ_BUILD_PROMPT_CHAR_LIMIT", "90000"))]
+    answer = generate_groq_coding_response(
+        compact_prompt,
+        max_tokens=requested_tokens,
+        json_mode=json_mode,
+    )
+    if not isinstance(answer, str) or not answer.strip():
+        raise RuntimeError("Groq returned an empty repository coding response.")
+    return answer.strip()
 
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode: bool = False) -> str:
     api_key = os.getenv("GROQ_API_KEY", "").strip()
@@ -2174,7 +2124,7 @@ def generate_groq_github_response(prompt: str, github_token: str, max_tokens: in
 async def ask_ai(
     prompt: str,
     max_tokens: int = 1500,
-    provider: Optional[str] = "gemini",
+    provider: Optional[str] = "groq",
     images: Optional[list[dict[str, str]]] = None,
     include_github_tool: bool = True,
     github_token: str = "",
@@ -3097,7 +3047,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 for generation_attempt in range(3):
                     try:
                         raw_spec = await asyncio.to_thread(
-                            generate_gemini_coding_response, generation_prompt, 8000, True
+                            generate_primary_coding_response, generation_prompt, 8000, True
                         )
                         build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                         break
@@ -3142,7 +3092,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         + "\n\nORIGINAL TASK:\n" + build_prompt_text[:12000]
                     )
                     raw_spec = await asyncio.to_thread(
-                        generate_gemini_coding_response, repair_prompt, 8000, True
+                        generate_primary_coding_response, repair_prompt, 8000, True
                     )
                     build_spec = parse_build_spec(raw_spec, task_context=build_prompt_text)
                     validation = validate_generated_files(build_spec["files"])
@@ -5107,7 +5057,7 @@ class ProjectAIRequest(BaseModel):
         max_length=MAX_CODE_CHARS
     )
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
     history: list[dict[str, str]] = Field(
         default_factory=list,
@@ -5117,7 +5067,7 @@ class ProjectAIRequest(BaseModel):
 
 class ProjectPlanRequest(BaseModel):
     history: list[dict[str, str]] = Field(default_factory=list, max_length=80)
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
 
 @app.post("/api/project/ask")
@@ -5332,7 +5282,7 @@ class ProjectAnalyzeRequest(BaseModel):
 
     project_id: str
 
-    provider: Optional[str] = "gemini"
+    provider: Optional[str] = "groq"
 
 
 @app.post("/api/project/analyze")
