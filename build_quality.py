@@ -161,7 +161,7 @@ def parse_implementation_review(raw: str, analysis: dict[str, Any],
             missing.append(text + " (missing exact source evidence)")
             continue
         normalized.append({"requirement": text, "files": paths, "evidence": evidence[:500]})
-    risks = data.get("risks") if isinstance(data.get("risks"), list) else []
+    risks = data.get("blocking_risks") if isinstance(data.get("blocking_risks"), list) else []
     blocking_risks = [str(x)[:500] for x in risks if str(x).strip()]
     passed = (
         len(normalized) == len(analysis["requirements"])
