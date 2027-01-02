@@ -101,6 +101,33 @@ def parse_task_analysis(raw: str) -> dict[str, Any]:
     }
 
 
+def validate_task_analysis_knowledge(analysis: dict[str, Any], knowledge_context: str,
+                                      structured_brain_context: str) -> None:
+    """Reject fabricated PostgreSQL citations in the task analysis."""
+    available = (str(knowledge_context or "") + "\n" + str(structured_brain_context or "")).casefold()
+    for item in analysis.get("relevant_knowledge") or []:
+        if not isinstance(item, dict):
+            raise ValueError("Task analysis cited a knowledge reference in an invalid format.")
+        reference = str(item.get("reference") or "").strip()
+        application = str(item.get("application") or "").strip()
+        if not reference or not application or reference.casefold() not in available:
+            raise ValueError(
+                "Task analysis cited a PostgreSQL knowledge reference that was not present in retrieval results."
+            )
+
+
+def _is_test_path(path: str) -> bool:
+    parts = path.replace("\\", "/").lower().split("/")
+    name = parts[-1]
+    return (
+        any(part in {"test", "tests", "__tests__", "spec", "specs"} for part in parts[:-1])
+        or name.startswith(("test_", "spec_"))
+        or name.endswith((".test.js", ".test.jsx", ".test.ts", ".test.tsx",
+                          ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx",
+                          "_test.py", "_spec.py"))
+    )
+
+
 def build_implementation_review_prompt(task: str, analysis: dict[str, Any],
                                        files: list[dict[str, Any]]) -> str:
     file_dump = []
@@ -115,8 +142,9 @@ def build_implementation_review_prompt(task: str, analysis: dict[str, Any],
         "valid JSON, plausible summaries, comments, TODOs, placeholder functions, generic CRUD, or syntax-only "
         "success. Inspect the actual production implementation and tests. For EVERY requirement return an entry "
         "with the exact requirement text, status pass/fail, file path(s), and an exact evidence snippet copied "
-        "from the supplied file. Evidence must demonstrate behavior, not merely mention a keyword. If evidence "
-        "is absent, incomplete, disconnected from the UI/API, or only a comment/test claim, mark fail. Verify that "
+        "from the supplied file. Evidence must demonstrate behavior, not merely mention a keyword. Cite production "
+        "files for functional requirements; only test-related requirements may use test files as evidence. If evidence "
+        "is absent, incomplete, disconnected from the UI/API, or only a comment, mark fail. Verify that "
         "tests exercise the requested behavior and that the implementation follows the repository's framework. "
         "Flag regressions, security issues, unsafe execution, secrets, missing error handling, and incomplete "
         "user-facing behavior. Return ONLY JSON: {\"verdict\":\"pass|fail\","
@@ -152,8 +180,20 @@ def parse_implementation_review(raw: str, analysis: dict[str, Any],
             continue
         paths = match.get("files") if isinstance(match.get("files"), list) else []
         evidence = str(match.get("evidence") or "")
+        test_requirement = bool(re.search(r"\\b(test|tests|unit|integration|regression|coverage)\\b", text, re.I))
+        documentation_task = str(analysis.get("task_type") or "").lower() == "documentation"
+        config_task = str(analysis.get("task_type") or "").lower() == "configuration"
+        allowed_extensions = (
+            (".md", ".rst", ".txt", ".adoc") if documentation_task else
+            (".toml", ".yaml", ".yml", ".json", ".ini", ".cfg") if config_task else
+            (".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs",
+             ".java", ".php", ".rb", ".html", ".htm", ".css", ".sql", ".sh")
+        )
         exact_match = any(
-            path in source_by_path and len(evidence.strip()) >= 18
+            path in source_by_path
+            and path.lower().endswith(allowed_extensions)
+            and (_is_test_path(path) if test_requirement else not _is_test_path(path))
+            and len(evidence.strip()) >= 18
             and evidence.strip() in source_by_path[path]
             for path in paths
         )
