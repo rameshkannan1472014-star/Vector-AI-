@@ -621,6 +621,8 @@ def generate_build_spec_in_phases(
     source_context: str = "",
 ) -> dict[str, Any]:
     """Generate a compact plan and complete files separately; never serialize a whole project with the model."""
+    from groq_retry import ProviderRateLimitError
+
     contract = task_manager_implementation_contract(task_context)
     planner_prompt = (
         "You are Vector's repository coding planner. Break the task into a complete plan of at most 10 files. "
@@ -664,6 +666,8 @@ def generate_build_spec_in_phases(
                     raise ValueError("Generated file " + item["path"] + " exceeds the 100 KB limit.")
                 completed.append({"path": item["path"], "content": content})
                 break
+            except ProviderRateLimitError:
+                raise
             except (ValueError, RuntimeError) as error:
                 if attempt >= 2:
                     raise ValueError(
@@ -1343,3 +1347,4 @@ def publish_build_as_pull_request(
         "preflight_validation": validation, "candidate_verification": isolated,
         "message": "Candidate verification passed before the pull request was created. Review the diff before merging.",
     }
+
