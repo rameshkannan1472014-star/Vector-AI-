@@ -534,5 +534,50 @@ class AgentBuildSpecTests(unittest.TestCase):
         self.assertTrue(result["passed"])
 
 
+    @patch("agent_build.time.sleep")
+    @patch("agent_build._github_call")
+    def test_execution_runner_polls_exact_run_until_success(self, github_call, sleep):
+        run = {
+            "id": 9876,
+            "display_title": "Vector execution octocat/demo@vector-agent/candidate-test",
+            "actor": {"login": "octocat"},
+            "created_at": "2099-01-01T00:00:00Z",
+            "html_url": "https://github.com/octocat/Vector-AI-/actions/runs/9876",
+        }
+        github_call.side_effect = [
+            {"private": False},
+            {"login": "octocat"},
+            {},
+            {"workflow_runs": [run]},
+            {"id": 9876, "status": "in_progress", "conclusion": None},
+            {"id": 9876, "status": "completed", "conclusion": "success"},
+        ]
+        result = run_isolated_project_checks("octocat/demo", "vector-agent/candidate-test", "token", timeout_seconds=30)
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["run_id"], 9876)
+        self.assertEqual(github_call.call_count, 6)
+
+    @patch("agent_build.time.sleep")
+    @patch("agent_build._github_call")
+    def test_execution_runner_reports_terminal_failure(self, github_call, sleep):
+        run = {
+            "id": 9877,
+            "display_title": "Vector execution octocat/demo@candidate",
+            "actor": {"login": "octocat"},
+            "created_at": "2099-01-01T00:00:00Z",
+            "html_url": "https://github.com/octocat/Vector-AI-/actions/runs/9877",
+        }
+        github_call.side_effect = [
+            {"private": False},
+            {"login": "octocat"},
+            {},
+            {"workflow_runs": [run]},
+            {"id": 9877, "status": "completed", "conclusion": "failure"},
+        ]
+        result = run_isolated_project_checks("octocat/demo", "candidate", "token", timeout_seconds=30)
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["conclusion"], "failure")
+
+
 if __name__ == "__main__":
     unittest.main()

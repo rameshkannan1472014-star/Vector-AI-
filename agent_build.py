@@ -1057,9 +1057,14 @@ EXECUTION_CONTROL_REPOSITORY = os.getenv(
 
 
 def run_isolated_project_checks(
-    repository: str, branch: str, token: str, timeout_seconds: int = 45
+    repository: str, branch: str, token: str, timeout_seconds: int | None = None
 ) -> dict[str, Any]:
-    """Dispatch public same-owner project checks to an ephemeral GitHub runner."""
+    """Dispatch checks, discover their run ID, and poll that exact run to completion.
+
+    The workflow may take several minutes to install dependencies and run project
+    tests. A queued/in-progress response is therefore not a final verification
+    result and must never be mistaken for a failed or passed run.
+    """
     repository = _normalize_repository_name(repository)
     if not repository or not token:
         return {"status": "not_started", "message": "A valid repository and GitHub session are required."}
@@ -1072,52 +1077,92 @@ def run_isolated_project_checks(
         account = _github_call(token, "GET", "/user")
         login = str(account.get("login") or "")
         if not login or repository.split("/", 1)[0].casefold() != login.casefold():
-            return {"status": "unsupported_owner", "message": "The first runner version only accepts public repositories owned by the signed-in GitHub account."}
-        started = time.time()
+            return {"status": "unsupported_owner", "message": "The isolated runner only accepts public repositories owned by the signed-in GitHub account."}
         control_repo = _normalize_repository_name(EXECUTION_CONTROL_REPOSITORY)
         if not control_repo:
             return {"status": "unavailable", "message": "The execution control repository is not configured."}
         endpoint = "/repos/" + control_repo + "/actions/workflows/vector-execution.yml/dispatches"
+        started = time.time()
         _github_call(token, "POST", endpoint, {"ref": "main", "inputs": {"repository": repository, "ref": branch}})
-        deadline = time.time() + max(5, min(int(timeout_seconds), 60))
+
+        # GitHub can take a short time to expose the newly dispatched run.
+        discovery_deadline = time.time() + 60
         matched = None
-        while time.time() < deadline:
-            data = _github_call(token, "GET", "/repos/" + control_repo + "/actions/workflows/vector-execution.yml/runs?event=workflow_dispatch&branch=main&per_page=10")
+        runs_endpoint = "/repos/" + control_repo + "/actions/workflows/vector-execution.yml/runs?event=workflow_dispatch&branch=main&per_page=20"
+        while time.time() < discovery_deadline:
+            data = _github_call(token, "GET", runs_endpoint)
             for run in data.get("workflow_runs") or []:
                 title = str(run.get("display_title") or run.get("name") or "")
                 actor = str((run.get("actor") or {}).get("login") or "")
-                if repository + "@" + branch in title and actor.casefold() == login.casefold():
-                    try:
-                        created = datetime.fromisoformat(str(run.get("created_at") or "").replace("Z", "+00:00")).timestamp()
-                    except (TypeError, ValueError):
-                        created = 0
-                    if created >= started - 15:
-                        matched = run
-                        break
+                if repository + "@" + branch not in title or actor.casefold() != login.casefold():
+                    continue
+                try:
+                    created = datetime.fromisoformat(str(run.get("created_at") or "").replace("Z", "+00:00")).timestamp()
+                except (TypeError, ValueError):
+                    created = 0
+                if created >= started - 15:
+                    matched = run
+                    break
             if matched:
                 break
             time.sleep(3)
+
         workflow_url = "https://github.com/" + control_repo + "/actions/workflows/vector-execution.yml"
-        if not matched:
-            return {"status": "dispatched", "message": "The isolated job was dispatched; its run is not visible yet.", "workflow_url": workflow_url}
-        run_status = str(matched.get("status") or "queued")
-        conclusion = str(matched.get("conclusion") or "")
-        run_url = str(matched.get("html_url") or workflow_url)
-        if run_status == "completed":
-            status = "passed" if conclusion == "success" else "failed"
-            message = "Isolated project checks completed successfully." if status == "passed" else "Isolated project checks failed; open the workflow run for details."
-        else:
-            status = "running"
-            message = "Isolated project checks are still running; the final result is not available yet."
-        return {"status": status, "message": message, "workflow_url": run_url, "run_id": matched.get("id")}
+        if not matched or not matched.get("id"):
+            return {
+                "status": "dispatched",
+                "message": "The isolated job was dispatched, but GitHub has not exposed its run ID yet. Retry verification without creating a new candidate.",
+                "workflow_url": workflow_url,
+            }
+
+        run_id = int(matched["id"])
+        run_url = str(matched.get("html_url") or ("https://github.com/" + control_repo + "/actions/runs/" + str(run_id)))
+        wait_seconds = timeout_seconds
+        if wait_seconds is None:
+            try:
+                wait_seconds = int(os.getenv("VECTOR_CANDIDATE_CHECK_TIMEOUT_SECONDS", "300"))
+            except ValueError:
+                wait_seconds = 300
+        wait_seconds = max(10, min(int(wait_seconds), 900))
+        deadline = time.time() + wait_seconds
+        poll_endpoint = "/repos/" + control_repo + "/actions/runs/" + str(run_id)
+        latest = matched
+        while True:
+            latest = _github_call(token, "GET", poll_endpoint)
+            run_status = str(latest.get("status") or "queued").lower()
+            conclusion = str(latest.get("conclusion") or "").lower()
+            if run_status == "completed":
+                if conclusion == "success":
+                    return {
+                        "status": "passed",
+                        "message": "Isolated project checks completed successfully.",
+                        "workflow_url": run_url,
+                        "run_id": run_id,
+                        "conclusion": conclusion,
+                    }
+                return {
+                    "status": "failed",
+                    "message": "Isolated project checks completed with conclusion: " + (conclusion or "unknown") + ". Open the workflow run for details.",
+                    "workflow_url": run_url,
+                    "run_id": run_id,
+                    "conclusion": conclusion or None,
+                }
+            if time.time() >= deadline:
+                return {
+                    "status": "running",
+                    "message": "Isolated checks are still " + run_status + " after " + str(wait_seconds) + " seconds. The same workflow run can be polled again; no PR is allowed yet.",
+                    "workflow_url": run_url,
+                    "run_id": run_id,
+                }
+            time.sleep(5)
     except Exception as exc:
         detail = str(exc)
         if "403" in detail or "Resource not accessible" in detail:
-            message = "GitHub did not grant Actions workflow-dispatch permission to this session. Existing repository CI checks are still reported separately."
+            message = "GitHub did not grant Actions workflow-dispatch permission to this session."
         elif "404" in detail:
-            message = "The isolated execution workflow is unavailable or this GitHub session cannot access it yet."
+            message = "The isolated execution workflow or its run is unavailable to this GitHub session."
         else:
-            message = "The isolated execution job could not be started: " + type(exc).__name__ + ". Existing repository CI checks are still reported separately."
+            message = "The isolated execution job could not be completed: " + type(exc).__name__ + "."
         return {"status": "unavailable", "message": message}
 
 
