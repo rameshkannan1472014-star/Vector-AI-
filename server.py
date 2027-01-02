@@ -1786,6 +1786,8 @@ def generate_primary_coding_response(prompt: str, max_tokens: int = 6000, json_m
     return answer.strip()
 
 def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode: bool = False) -> str:
+    from groq_retry import ProviderRateLimitError, run_with_groq_retry
+
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("GROQ_API_KEY is not configured on the server.")
@@ -1825,7 +1827,7 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode
                 token_limit = {"max_tokens": effective_max_tokens}
             try:
                 format_option = {"response_format": {"type": "json_object"}} if json_mode else {}
-                response = client.chat.completions.create(
+                response = run_with_groq_retry(lambda: client.chat.completions.create(
                     model=model,
                     messages=[
                         {"role": "system", "content": SYSTEM_INSTRUCTION},
@@ -1834,9 +1836,11 @@ def generate_groq_coding_response(prompt: str, max_tokens: int = 1500, json_mode
                     **token_limit,
                     **extra,
                     **format_option,
-                )
+                ))
                 LAST_GROQ_MODEL["name"] = model
                 break
+            except ProviderRateLimitError:
+                raise
             except Exception as error:
                 last_error = error
                 text = str(error).lower()
@@ -3161,6 +3165,8 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 generation_prompt = build_prompt
                 build_spec = None
                 generation_error = None
+                from groq_retry import ProviderRateLimitError
+
                 for generation_attempt in range(3):
                     try:
                         build_spec = await asyncio.to_thread(
@@ -3172,6 +3178,8 @@ If the user asks for a diagram, provide a simple diagram when useful.
                             source_context,
                         )
                         break
+                    except ProviderRateLimitError:
+                        raise
                     except (ValueError, RuntimeError) as error:
                         generation_error = error
                         detail = str(error).lower()
@@ -6637,4 +6645,5 @@ if __name__ == "__main__":
         port=PORT,
         reload=False
     )
+
 
