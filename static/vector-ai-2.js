@@ -34,7 +34,7 @@ const STYLE = 'Reply in short, friendly plain text with emojis. ' +
 
 let busy = false;
 let mode = 'chat';
-let provider = 'gemini';
+let provider = 'groq';
 let providerList = [];
 
 let turns = [];
@@ -545,7 +545,7 @@ async function loadProviders(){
     const pick = usable[0] || providerList[0];
     if (pick){ provider = pick.id; providerName.textContent = pick.label; }
   } catch (e) {
-    providerName.textContent = 'Gemini';
+    providerName.textContent = 'Groq';
   }
 }
 
