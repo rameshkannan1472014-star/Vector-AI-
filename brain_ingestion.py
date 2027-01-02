@@ -251,51 +251,62 @@ def save_learning_feedback(item: LearningFeedbackInput,
         raise HTTPException(status_code=503, detail="Learning feedback could not be saved.") from exc
 
 def retrieve_structured_brain_context(query: str, limit: int = 5, max_chars: int = 5000) -> str:
-    """Retrieve structured-brain records and approved source documents for chat."""
-    terms = [x for x in re.findall(r"[A-Za-z0-9_+#.-]{2,}", (query or "").lower())
-             if x not in _STOP and x not in {"explain", "show", "give", "please", "tell", "me", "how", "what"}][:10]
+    """Rank matching structured records across kinds before assembling context."""
+    from coding_quality import rank_references
+
+    terms = list(dict.fromkeys(
+        x for x in re.findall(r"[A-Za-z0-9_+#.-]{2,}", (query or "").lower())
+        if x not in _STOP and x not in {"explain", "show", "give", "please", "tell", "me", "how", "what"}
+    ))[:12]
     if not terms:
         return ""
+    patterns = ["%" + term + "%" for term in terms]
     results = []
-    try:
-        with _connect() as conn:
-            _ensure_schema(conn)
-            for kind, table, fields in [
-                ("concept", "programming_concepts", ["name", "description", "category", "framework", "language"]),
-                ("code_example", "code_examples", ["title", "topic", "code", "framework", "language"]),
-                ("error_solution", "error_solutions", ["error_name", "error_message", "cause", "solution", "framework", "language"]),
-                ("source_document", "knowledge_documents", ["title", "content", "framework", "topic", "language"]),
-            ]:
-                clauses = ["COALESCE(" + field + ",'') ILIKE %s" for field in fields for _ in terms]
-                values = ["%" + term + "%" for field in fields for term in terms]
-                approved = " AND permission_status='approved'" if table == "knowledge_documents" else ""
-                order = "updated_at DESC"
-                rows = conn.execute(
-                    "SELECT * FROM " + table + " WHERE (" + " OR ".join(clauses) + ")" + approved +
-                    " ORDER BY " + order + " LIMIT %s",
-                    values + [max(1, min(limit, 12))]
-                ).fetchall()
-                for row in rows:
-                    title = row.get("title") or row.get("name") or row.get("error_name") or "Untitled"
-                    content = row.get("content") or row.get("description") or row.get("code") or row.get("error_message") or ""
-                    if table == "error_solutions":
-                        content = str(content) + "\nCause: " + str(row.get("cause") or "") + "\nSolution: " + str(row.get("solution") or "")
-                    results.append((kind, row.get("id"), title, content, row.get("source_url") or row.get("url") or "", row.get("verification_status") or row.get("permission_status") or "unspecified"))
-    except Exception:
-        raise
-    if not results:
-        return ""
+    with _connect() as conn:
+        _ensure_schema(conn)
+        for kind, table, fields in [
+            ("concept", "programming_concepts", ["name", "description", "category", "framework", "language"]),
+            ("code_example", "code_examples", ["title", "topic", "code", "framework", "language"]),
+            ("error_solution", "error_solutions", ["error_name", "error_message", "cause", "solution", "framework", "language"]),
+            ("source_document", "knowledge_documents", ["title", "content", "framework", "topic", "language"]),
+        ]:
+            clauses = ["COALESCE(" + field + ",'') ILIKE ANY(%s)" for field in fields]
+            approved = (" AND permission_status='approved'" if table == "knowledge_documents"
+                        else " AND verification_status NOT IN ('failed','rejected','retired','needs_review')")
+            # All identifiers below come from the fixed table/field lists above.
+            order = (" ORDER BY (CASE WHEN COALESCE(" + fields[0] +
+                     ",'') ILIKE ANY(%s) THEN 4 ELSE 0 END + "
+                     "CASE WHEN COALESCE(language,'') ILIKE ANY(%s) OR "
+                     "COALESCE(framework,'') ILIKE ANY(%s) THEN 2 ELSE 0 END) DESC, updated_at DESC")
+            rows = conn.execute(
+                "SELECT * FROM " + table + " WHERE (" + " OR ".join(clauses) + ")" +
+                approved + order + " LIMIT %s",
+                [patterns] * len(fields) + [patterns, patterns, patterns, max(8, min(limit * 3, 36))],
+            ).fetchall()
+            for row in rows:
+                title = row.get("title") or row.get("name") or row.get("error_name") or "Untitled"
+                content = row.get("content") or row.get("description") or row.get("code") or row.get("error_message") or ""
+                if table == "error_solutions":
+                    content = str(content) + "\nCause: " + str(row.get("cause") or "") + "\nSolution: " + str(row.get("solution") or "")
+                results.append({
+                    "kind": kind, "id": row.get("id"), "title": title, "content": content,
+                    "language": row.get("language"), "framework": row.get("framework"), "topic": row.get("topic"),
+                    "url": row.get("source_url") or row.get("url") or "",
+                    "status": row.get("verification_status") or row.get("permission_status") or "unspecified",
+                })
+
     parts = ["STRUCTURED BRAIN REFERENCES RETRIEVED FROM VECTOR POSTGRESQL:"]
     used = len(parts[0])
-    for kind, rid, title, content, url, status in results:
-        item = f"\n\n[{kind} #{rid}] {title}\nStatus: {status}\nSource: {url or 'URL unavailable'}\nExcerpt: {str(content)[:1200]}"
-        if used + len(item) > max_chars:
-            continue
-        parts.append(item)
-        used += len(item)
-        if len(parts) >= max(2, min(limit, 12) + 1):
-            break
-    return "\n".join(parts) if len(parts) > 1 else ""
+    for record in rank_references(results, terms, max(1, min(limit, 12))):
+        excerpt = str(record["content"])
+        if len(excerpt) > 1200:
+            excerpt = excerpt[:1200] + " [excerpt shortened]"
+        item = (f"\n\n[{record['kind']} #{record['id']}] {record['title']}\n"
+                f"Status: {record['status']}\nSource: {record['url'] or 'URL unavailable'}\nExcerpt: {excerpt}")
+        if used + len(item) <= max_chars:
+            parts.append(item)
+            used += len(item)
+    return "".join(parts) if len(parts) > 1 else ""
 
 
 @router.get("/search")
