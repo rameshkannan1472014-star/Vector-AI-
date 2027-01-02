@@ -201,6 +201,26 @@ class AgentBuildSpecTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsafe path"):
             parse_build_file_plan(json.dumps({"files":[{"path":"../secret","purpose":"bad"}]}))
 
+    def test_file_plan_error_identifies_protected_path(self):
+        with self.assertRaisesRegex(ValueError, "protected path: .env"):
+            parse_build_file_plan(json.dumps({"files":[{"path":".env","purpose":"configuration"}]}))
+
+    def test_build_spec_error_identifies_protected_path(self):
+        spec = {"title":"App update","summary":"Implement app behavior","files":[
+            {"path":"secrets.json","content":"{}"}
+        ]}
+        with self.assertRaisesRegex(ValueError, "protected path: secrets.json"):
+            parse_build_spec(json.dumps(spec), task_context="Implement an application feature.")
+
+    def test_repair_prompt_explicitly_excludes_protected_paths(self):
+        prompt = build_spec_repair_prompt(
+            "octocat/demo", "Implement a website feature.", "",
+            "The build attempted to modify a protected path: .env. Do not generate or modify this path."
+        )
+        self.assertIn("Never include .env files", prompt)
+        self.assertIn("omit that path entirely", prompt)
+        self.assertIn("protected path: .env", prompt)
+
     def test_requires_file_completion_marker(self):
         with self.assertRaisesRegex(ValueError, "cut off"):
             extract_completed_file_content("const app = true;")
