@@ -2990,16 +2990,29 @@ If the user asks for a diagram, provide a simple diagram when useful.
                 knowledge_context = ""
                 structured_brain_context = ""
                 knowledge_reference_count = 0
-                # Search using both the requested feature and the real repository
-                # snapshot. This helps retrieval find the project's actual framework,
-                # language, dependencies, existing APIs, and related implementation patterns.
+                # Keep retrieval task-first: full source dumps can drown the feature terms
+                # and retrieve generic examples. Include repository paths and only stack/config
+                # manifests so PostgreSQL ranks knowledge for the requested behavior and stack.
+                repository_file_list = "\n".join(
+                    str(item.get("path") or "") for item in context_files
+                )[:5000]
+                stack_context = "\n\n".join(
+                    "FILE: " + str(item.get("path") or "") + "\n" + str(item.get("content") or "")[:3500]
+                    for item in context_files
+                    if str(item.get("path") or "").lower().endswith((
+                        "package.json", "pyproject.toml", "requirements.txt", "cargo.toml",
+                        "go.mod", "pom.xml", "composer.json", "tsconfig.json"
+                    ))
+                )[:8000]
                 knowledge_query = "\n".join([
-                    "USER TASK:",
-                    build_prompt_text[:12000],
+                    "PRIMARY USER TASK AND REQUESTED BEHAVIOR:",
+                    build_prompt_text[:16000],
                     "SELECTED REPOSITORY:",
                     selected_repo,
-                    "EXISTING PROJECT SOURCE AND DEPENDENCIES:",
-                    source_context[:12000],
+                    "REPOSITORY FILE PATHS:",
+                    repository_file_list,
+                    "PROJECT STACK AND DEPENDENCIES:",
+                    stack_context,
                 ])[:24000]
                 try:
                     from coding_knowledge import retrieve_knowledge_context
