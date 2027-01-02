@@ -4,6 +4,7 @@ import unittest
 from build_quality import (
     parse_task_analysis,
     parse_implementation_review,
+    validate_task_analysis_knowledge,
     build_task_analysis_prompt,
     build_implementation_review_prompt,
 )
@@ -76,6 +77,38 @@ class TaskQualityTests(unittest.TestCase):
         result = parse_implementation_review(json.dumps(reviewed), self.analysis, self.files)
         self.assertFalse(result["passed"])
         self.assertEqual(len(result["missing_requirements"]), 2)
+
+    def test_functional_requirement_cannot_use_test_file_as_implementation_evidence(self):
+        reviewed = {
+            "verdict": "pass",
+            "requirements": [
+                {"requirement": self.analysis["requirements"][0]["requirement"], "status": "pass",
+                 "files": ["tests/app.test.js"], "evidence": "test('adds and displays items', () => { expect(addItem('A')).toBeTruthy(); });"},
+                {"requirement": self.analysis["requirements"][1]["requirement"], "status": "pass",
+                 "files": ["src/app.js"], "evidence": "function addItem(item) { items.push(item); }"},
+            ],
+            "tests_assessment": "Tests exist.",
+            "blocking_risks": [],
+            "summary": "A functional requirement was incorrectly backed by a test.",
+        }
+        result = parse_implementation_review(json.dumps(reviewed), self.analysis, self.files)
+        self.assertFalse(result["passed"])
+        self.assertTrue(result["missing_requirements"])
+
+    def test_task_analysis_rejects_fabricated_knowledge_reference(self):
+        analysis = {
+            "requirements": [{"id": "R1", "requirement": "The page displays the selected project name."}],
+            "relevant_knowledge": [{"reference": "[ref-999] Invented guide", "application": "Use it."}],
+        }
+        with self.assertRaises(ValueError):
+            validate_task_analysis_knowledge(analysis, "[ref-1] Real guide", "concept #4: state validation")
+
+    def test_task_analysis_accepts_exact_retrieved_knowledge_reference(self):
+        analysis = {
+            "requirements": [{"id": "R1", "requirement": "The page displays the selected project name."}],
+            "relevant_knowledge": [{"reference": "[ref-1] Real guide", "application": "Use its redirect guidance."}],
+        }
+        validate_task_analysis_knowledge(analysis, "[ref-1] Real guide", "")
 
     def test_review_rejects_declared_blocking_risks(self):
         reviewed = {
