@@ -3043,6 +3043,7 @@ If the user asks for a diagram, provide a simple diagram when useful.
                     parse_task_analysis,
                     build_implementation_review_prompt,
                     parse_implementation_review,
+                    validate_task_analysis_knowledge,
                 )
                 try:
                     task_analysis_raw = await asyncio.to_thread(
@@ -3055,6 +3056,9 @@ If the user asks for a diagram, provide a simple diagram when useful.
                         True,
                     )
                     task_analysis = parse_task_analysis(task_analysis_raw)
+                    validate_task_analysis_knowledge(
+                        task_analysis, knowledge_context, structured_brain_context
+                    )
                 except Exception as analysis_error:
                     logger.exception("Task analysis failed; blocking code generation.")
                     raise RuntimeError(
