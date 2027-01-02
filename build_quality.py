@@ -180,7 +180,7 @@ def parse_implementation_review(raw: str, analysis: dict[str, Any],
             continue
         paths = match.get("files") if isinstance(match.get("files"), list) else []
         evidence = str(match.get("evidence") or "")
-        test_requirement = bool(re.search(r"\\b(test|tests|unit|integration|regression|coverage)\\b", text, re.I))
+        test_requirement = bool(re.search(r"\b(test|tests|unit|integration|regression|coverage)\b", text, re.I))
         documentation_task = str(analysis.get("task_type") or "").lower() == "documentation"
         config_task = str(analysis.get("task_type") or "").lower() == "configuration"
         allowed_extensions = (
