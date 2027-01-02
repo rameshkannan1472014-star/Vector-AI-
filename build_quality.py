@@ -64,16 +64,16 @@ def extract_explicit_acceptance_requirements(task: str) -> list[dict[str, str]]:
     requirements: list[dict[str, str]] = []
     seen = set()
     for line in str(task or "").splitlines():
-        match = re.match(r"^\\s*(?:[-*•]\\s+|\\d+[.)]\\s+)(.+?)\\s*$", line)
+        match = re.match(r"^\s*(?:[-*•]\s+|\d+[.)]\s+)(.+?)\s*$", line)
         if not match:
             continue
-        value = re.sub(r"\\s+", " ", match.group(1)).strip(" \\t-*")
-        value = re.sub(r"\\*\\*(.*?)\\*\\*", r"\\1", value).strip()
+        value = re.sub(r"\s+", " ", match.group(1)).strip(" \t-*")
+        value = re.sub(r"\*\*(.*?)\*\*", r"\1", value).strip()
         if len(value) < 12 or len(value) > 500:
             continue
-        if re.match(r"^(requirements|required functionality|ui requirements|engineering requirements|mandatory verification|publication rules|implementation rules|github publication)\\b", value, re.I):
+        if re.match(r"^(requirements|required functionality|ui requirements|engineering requirements|mandatory verification|publication rules|implementation rules|github publication)\b", value, re.I):
             continue
-        key = re.sub(r"\\W+", " ", value.lower()).strip()
+        key = re.sub(r"\W+", " ", value.lower()).strip()
         if key in seen:
             continue
         seen.add(key)
