@@ -77,6 +77,23 @@ class TaskQualityTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertEqual(len(result["missing_requirements"]), 2)
 
+    def test_review_rejects_declared_blocking_risks(self):
+        reviewed = {
+            "verdict": "pass",
+            "requirements": [
+                {"requirement": self.analysis["requirements"][0]["requirement"], "status": "pass",
+                 "files": ["src/app.js"], "evidence": "function renderItems(items) { return items.map(item => item.name).join(', '); }"},
+                {"requirement": self.analysis["requirements"][1]["requirement"], "status": "pass",
+                 "files": ["src/app.js"], "evidence": "function addItem(item) { items.push(item); }"},
+            ],
+            "tests_assessment": "Looks good.",
+            "blocking_risks": ["The UI does not persist the added item."],
+            "summary": "There is a blocking issue.",
+        }
+        result = parse_implementation_review(json.dumps(reviewed), self.analysis, self.files)
+        self.assertFalse(result["passed"])
+        self.assertTrue(result["risks"])
+
     def test_review_rejects_any_unverified_requirement(self):
         reviewed = {
             "verdict": "pass",
